@@ -50,3 +50,11 @@ Thumbs.db
 
 
 /.forge/
+
+# Secretos y credenciales (nunca commitear)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
