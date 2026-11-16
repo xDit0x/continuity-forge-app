@@ -1,0 +1,20 @@
+modules:
+  jira:globalPage:
+    - key: continuity-app-hello-world-global-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: continuity-app
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/556934ef-e4ce-4b9c-8b5a-76cc34e6a7fe
