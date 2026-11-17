@@ -18,3 +18,9 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/556934ef-e4ce-4b9c-8b5a-76cc34e6a7fe
+permissions:
+  scopes:
+    # Reading the assignee's issues and their issue links (week 1).
+    # Week 3 will add write:jira-work for the reassignment, and Confluence
+    # scopes for the handover page. Only add what is strictly required.
+    - read:jira-work
