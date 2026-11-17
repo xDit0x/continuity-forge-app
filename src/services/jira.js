@@ -151,3 +151,108 @@ export const getAbsenceImpact = async ({ assignee }) => {
     blockedIssues: Array.from(blockedByKey.values()),
   };
 };
+
+/**
+ * Reads a specific list of issues, used by the handover to build the page.
+ *
+ * The handover payload only carries issue keys (the UI already showed the
+ * summaries), so this fetches the current state right before writing the page:
+ * anything can have changed since the simulation ran.
+ *
+ * @param {string[]} keys Issue keys, for example ["CONT-101", "CONT-102"].
+ * @returns {Promise<{ key: string, summary: string, status: string, dueDate: string }[]>}
+ */
+export const getIssuesByKeys = async (keys) => {
+  if (keys.length === 0) {
+    return [];
+  }
+
+  // JQL `key in (...)` keeps this to a single request instead of N requests.
+  const keyList = keys.map((key) => `"${toJqlLiteral(key)}"`).join(', ');
+  const jql = `key in (${keyList})`;
+
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jql,
+      fields: ['summary', 'status', 'duedate'],
+      maxResults: keys.length,
+    }),
+  });
+
+  if (!response.ok) {
+    console.error(`[jira] key lookup failed with status ${response.status}`);
+    throw new Error(`Jira key lookup failed (HTTP ${response.status}).`);
+  }
+
+  const page = await response.json();
+
+  return (page.issues ?? []).map((issue) => ({
+    key: issue.key,
+    summary: issue.fields?.summary ?? '',
+    status: issue.fields?.status?.name ?? 'Unknown',
+    dueDate: issue.fields?.duedate ?? '',
+  }));
+};
+
+/**
+ * Reads the display name of a user.
+ *
+ * Used for the handover page header ("Nuevo responsable: ..."). Falls back to
+ * the accountId so a missing display name never blocks the handover.
+ *
+ * @param {string} accountId Atlassian accountId.
+ * @returns {Promise<string>} Display name, or the accountId when unavailable.
+ */
+export const getUserDisplayName = async (accountId) => {
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/user?accountId=${accountId}`
+    );
+
+    if (!response.ok) {
+      console.error(`[jira] user lookup failed with status ${response.status}`);
+      return accountId;
+    }
+
+    const user = await response.json();
+    return user?.displayName || accountId;
+  } catch (err) {
+    console.error('[jira] user lookup failed:', err?.message);
+    return accountId;
+  }
+};
+
+/**
+ * Assigns an issue to a new owner.
+ *
+ * Uses `asUser()` so Jira itself enforces the assignee permission: if the
+ * logged-in user cannot reassign, the API returns 403 and we surface that
+ * instead of silently doing nothing.
+ *
+ * @param {string} issueKey Issue to reassign, for example "CONT-101".
+ * @param {string} accountId Atlassian accountId of the new owner.
+ * @returns {Promise<void>} Resolves when Jira accepted the change.
+ */
+export const reassignIssue = async (issueKey, accountId) => {
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/issue/${issueKey}/assignee`,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ accountId }),
+    }
+  );
+
+  if (!response.ok) {
+    console.error(`[jira] reassign ${issueKey} failed with status ${response.status}`);
+    throw new Error(`No se pudo reasignar ${issueKey} (HTTP ${response.status}).`);
+  }
+};

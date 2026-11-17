@@ -201,3 +201,119 @@ export const generateExplanation = async (params) => {
     return template;
   }
 };
+
+/**
+ * Deterministic note for one issue, used when the LLM is unavailable.
+ *
+ * @param {{ summary: string, status: string, dueDate: string }} issue
+ * @returns {string} One-line context note.
+ */
+const templateNote = (issue) => {
+  const due = issue.dueDate ? `, vence el ${issue.dueDate}` : ', sin fecha límite';
+  return `${issue.summary} (estado: ${issue.status}${due}).`;
+};
+
+/**
+ * Parses the JSON array the model is asked to return.
+ *
+ * Models often wrap JSON in markdown fences even when told not to, so the
+ * fences are stripped before parsing. A parse failure is not fatal: the caller
+ * keeps the template notes.
+ *
+ * @param {string} text Raw model output.
+ * @returns {{ key: string, note: string }[]} Parsed notes, possibly empty.
+ */
+const parseNotes = (text) => {
+  const cleaned = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.error('[llm] notes JSON parse failed:', err?.message);
+    return [];
+  }
+};
+
+/**
+ * Writes a short "what is this and what to read" note for every issue.
+ *
+ * One model call for the whole batch: same information, a fraction of the
+ * latency and cost of one call per issue. Any failure falls back to template
+ * notes so the handover page is never empty.
+ *
+ * @param {{ key: string, summary: string, status: string, dueDate: string }[]} issues
+ * @returns {Promise<{ key: string, note: string }[]>} One note per input issue.
+ */
+export const generateHandoverNotes = async (issues) => {
+  const fallback = issues.map((issue) => ({
+    key: issue.key,
+    note: templateNote(issue),
+  }));
+
+  if (issues.length === 0) {
+    return [];
+  }
+
+  try {
+    const model = await pickModelName();
+    const facts = issues
+      .slice(0, 20)
+      .map(
+        (issue) =>
+          `${issue.key} | ${issue.summary} | estado: ${issue.status} | vence: ${
+            issue.dueDate || 'sin fecha'
+          }`
+      )
+      .join('\n');
+
+    const response = await chat({
+      model,
+      temperature: 0.2,
+      // ~35 tokens per note: enough for one useful sentence each.
+      max_completion_tokens: Math.min(1200, issues.length * 45 + 80),
+      messages: [
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'text',
+              text:
+                'Eres un jefe de proyecto que prepara un traspaso. Para cada issue ' +
+                'escribes UNA frase en español, máximo 25 palabras, con el contexto ' +
+                'que necesita quien lo recoja y el siguiente paso. ' +
+                'Responde SOLO con un array JSON válido, sin markdown, con la forma ' +
+                '[{"key":"ABC-1","note":"..."}]. No inventes datos.',
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `Issues a traspasar:\n${facts}`,
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseNotes(textFromResponse(response));
+    const byKey = new Map(parsed.map((item) => [item?.key, item?.note]));
+
+    console.log(`[llm] handover notes generated with ${model}`);
+
+    // Keep the input order and always return exactly one note per issue.
+    return fallback.map((item) => ({
+      key: item.key,
+      note:
+        typeof byKey.get(item.key) === 'string' && byKey.get(item.key).trim()
+          ? byKey.get(item.key).trim().slice(0, 300)
+          : item.note,
+    }));
+  } catch (err) {
+    console.error('[llm] handover notes failed, using template:', err?.message);
+    return fallback;
+  }
+};
