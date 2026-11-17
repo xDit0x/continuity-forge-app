@@ -100,6 +100,56 @@ const HandoverPanel = ({ issues }) => {
     }
   };
 
+  /**
+   * Returns the panel to its initial state.
+   *
+   * Used by the "Hacer otro traspaso" button after a successful handover.
+   */
+  const reset = () => {
+    setResult(null);
+    setError('');
+    setSelected(issues.slice(0, MAX_SELECTION).map((issue) => issue.key));
+    setAssignee('');
+  };
+
+  // After a successful handover the form is finished. Keeping it visible would
+  // only invite a double submission that reassigns the same issues again.
+  if (result) {
+    return (
+      <Stack space="space.300">
+        <Heading size="medium">Traspaso completado</Heading>
+
+        <SectionMessage
+          appearance="success"
+          title={`${result.reassigned.length} issue(s) reasignado(s)`}
+        >
+          <Stack space="space.100">
+            <Text>
+              Se ha creado la página de traspaso en Confluence con el contexto de
+              cada issue.
+            </Text>
+            <Box>
+              <Link href={result.confluencePageUrl}>{result.confluencePageUrl}</Link>
+            </Box>
+          </Stack>
+        </SectionMessage>
+
+        <Stack space="space.100">
+          <Heading size="small">Contexto para retomar</Heading>
+          {result.notes.map((item) => (
+            <Text key={item.key}>
+              {item.key}: {item.note}
+            </Text>
+          ))}
+        </Stack>
+
+        <Button appearance="default" onClick={reset}>
+          Hacer otro traspaso
+        </Button>
+      </Stack>
+    );
+  }
+
   return (
     <Stack space="space.300">
       <Heading size="medium">Traspasar trabajo</Heading>
@@ -155,30 +205,6 @@ const HandoverPanel = ({ issues }) => {
         <SectionMessage appearance="error" title="No se pudo traspasar">
           <Text>{error}</Text>
         </SectionMessage>
-      ) : null}
-
-      {result ? (
-        <Stack space="space.200">
-          <SectionMessage appearance="success" title="Traspaso completado">
-            <Stack space="space.100">
-              <Text>
-                {result.reassigned.length} issue(s) reasignado(s) y página creada en
-                Confluence.
-              </Text>
-              <Box>
-                <Link href={result.confluencePageUrl}>{result.confluencePageUrl}</Link>
-              </Box>
-            </Stack>
-          </SectionMessage>
-
-          <Stack space="space.100">
-            {result.notes.map((item) => (
-              <Text key={item.key}>
-                {item.key}: {item.note}
-              </Text>
-            ))}
-          </Stack>
-        </Stack>
       ) : null}
     </Stack>
   );
