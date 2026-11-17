@@ -132,7 +132,8 @@ const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLeve
             'Eres un jefe de proyecto muy conciso. Respondes en español con ' +
             'exactamente 2 frases y máximo 45 palabras: la primera resume el impacto, ' +
             'la segunda dice la acción más urgente. Sin markdown, sin listas, sin ' +
-            'introducciones y sin inventar datos que no aparezcan en el mensaje.',
+            'introducciones, sin inventar fechas límite y sin inventar datos que no ' +
+            'aparezcan en el mensaje.',
         },
       ],
     },
