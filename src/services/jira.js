@@ -103,8 +103,21 @@ export const getAbsenceImpact = async ({ assignee }) => {
 
   console.log(`[jira] found ${issues.length} open issues`);
 
+  // Safety net. The JQL already asks for `statusCategory != Done`, but some
+  // demo workflows name a status "Completado" while keeping it in another
+  // category, and a status name must never be trusted as "finished".
+  const openIssues = issues.filter(
+    (issue) => issue.fields?.status?.statusCategory?.key !== 'done'
+  );
+
+  if (openIssues.length !== issues.length) {
+    console.log(
+      `[jira] ignored ${issues.length - openIssues.length} issue(s) already done`
+    );
+  }
+
   /** @type {import('../types/contracts').AffectedIssue[]} */
-  const affectedIssues = issues.map((issue) => ({
+  const affectedIssues = openIssues.map((issue) => ({
     key: issue.key,
     summary: issue.fields?.summary ?? '',
     status: issue.fields?.status?.name ?? 'Unknown',
@@ -119,7 +132,7 @@ export const getAbsenceImpact = async ({ assignee }) => {
    */
   const blockedByKey = new Map();
 
-  for (const issue of issues) {
+  for (const issue of openIssues) {
     for (const link of issue.fields?.issuelinks ?? []) {
       if (!isBlocksLink(link) || !link.outwardIssue) {
         continue;

@@ -5,6 +5,7 @@ import {
   Button,
   Checkbox,
   Heading,
+  HelperMessage,
   Link,
   SectionMessage,
   Spinner,
@@ -30,13 +31,25 @@ import {
  */
 
 /**
+ * Must match MAX_ISSUES_PER_HANDOVER in `src/resolvers/handover.js`.
+ *
+ * A single handover does one Jira write per issue, and a Forge invocation has a
+ * time budget. The resolver rejects bigger batches, so the UI enforces the same
+ * limit up front instead of letting the user hit an error after selecting 100.
+ */
+const MAX_SELECTION = 25;
+
+/**
  * @param {object} props
  * @param {import('../../types/contracts').AffectedIssue[]} props.issues
  *   Issues left without an owner, straight from the `simulate` response.
  */
 const HandoverPanel = ({ issues }) => {
-  // All issues are pre-selected: the common case is "move everything".
-  const [selected, setSelected] = useState(() => issues.map((issue) => issue.key));
+  // Pre-select the most urgent issues (the resolver already sorts by due date)
+  // but never more than the batch limit the backend accepts.
+  const [selected, setSelected] = useState(() =>
+    issues.slice(0, MAX_SELECTION).map((issue) => issue.key)
+  );
   const [assignee, setAssignee] = useState('');
 
   /** @type {[import('../../types/contracts').HandoverResponse | null, Function]} */
@@ -44,10 +57,20 @@ const HandoverPanel = ({ issues }) => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  const atLimit = selected.length >= MAX_SELECTION;
+
   const toggle = (key) => {
-    setSelected((current) =>
-      current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
-    );
+    setSelected((current) => {
+      if (current.includes(key)) {
+        return current.filter((item) => item !== key);
+      }
+      // Silently ignoring would look broken; the checkbox is also disabled in
+      // this state, and the helper message below explains why.
+      if (current.length >= MAX_SELECTION) {
+        return current;
+      }
+      return [...current, key];
+    });
   };
 
   const handleConfirm = async () => {
@@ -87,15 +110,28 @@ const HandoverPanel = ({ issues }) => {
       </Text>
 
       <Stack space="space.100">
-        {issues.map((issue) => (
-          <Checkbox
-            key={issue.key}
-            label={`${issue.key} — ${issue.summary}`}
-            isChecked={selected.includes(issue.key)}
-            onChange={() => toggle(issue.key)}
-          />
-        ))}
+        {issues.map((issue) => {
+          const isSelected = selected.includes(issue.key);
+          return (
+            <Checkbox
+              key={issue.key}
+              label={`${issue.key} — ${issue.summary}`}
+              isChecked={isSelected}
+              // When the batch is full, unselected boxes are disabled so the
+              // limit is visible before the user clicks "Confirmar".
+              isDisabled={!isSelected && atLimit}
+              onChange={() => toggle(issue.key)}
+            />
+          );
+        })}
       </Stack>
+
+      <HelperMessage>
+        {`Seleccionados ${selected.length} de ${MAX_SELECTION} (máximo por traspaso).`}
+        {atLimit && issues.length > MAX_SELECTION
+          ? ' Desmarca uno para poder elegir otro.'
+          : ''}
+      </HelperMessage>
 
       <UserPicker
         name="handoverAssignee"
