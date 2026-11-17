@@ -6,6 +6,13 @@ modules:
         function: resolver
       render: native
       title: continuity-app
+  # Week 2: lets the backend call Forge LLM (Claude) to write the explanation.
+  # Declaring the module is what grants the app access to the models; there is
+  # no extra OAuth scope involved.
+  llm:
+    - key: continuity-llm
+      model:
+        - claude
   function:
     - key: resolver
       handler: index.handler

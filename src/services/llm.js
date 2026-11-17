@@ -1,0 +1,202 @@
+import { chat, list } from '@forge/llm';
+
+/**
+ * Text generation for the simulation.
+ *
+ * The simulator already knows *what* happens (counts, keys, teams); the LLM
+ * only turns that into a short, human sentence. That split is deliberate:
+ * the numbers stay deterministic, and if the LLM is slow or unavailable the
+ * deterministic template is used instead. A demo must never depend on a model.
+ */
+
+/**
+ * Used when the model discovery call fails.
+ *
+ * Forge LLM only serves Claude models, so this name is a safe last resort.
+ * `list()` is the source of truth because Atlassian retires model versions
+ * over time and a hard-coded name eventually stops working.
+ */
+const FALLBACK_MODEL = 'claude-sonnet-4-20250514';
+
+/**
+ * Cached model name.
+ *
+ * A Forge function instance can serve several invocations, so we avoid calling
+ * `list()` on every simulation. The cache dies with the instance, which is fine:
+ * a stale name only lasts as long as a warm container.
+ *
+ * @type {string | null}
+ */
+let cachedModelName = null;
+
+/**
+ * Picks a usable Claude model.
+ *
+ * Prefers a "sonnet" variant (good quality/price for a two-sentence summary)
+ * and falls back to any active model, then to the hard-coded name.
+ *
+ * @returns {Promise<string>} Model identifier accepted by `chat()`.
+ */
+const pickModelName = async () => {
+  if (cachedModelName) {
+    return cachedModelName;
+  }
+
+  try {
+    const { models = [] } = await list();
+    const usable = models.filter(
+      (item) => item?.status === 'active' && typeof item.model === 'string'
+    );
+    const preferred = usable.find((item) => item.model.includes('sonnet'));
+    cachedModelName = (preferred ?? usable[0])?.model ?? FALLBACK_MODEL;
+  } catch (err) {
+    console.error('[llm] could not list models, using fallback:', err?.message);
+    cachedModelName = FALLBACK_MODEL;
+  }
+
+  return cachedModelName;
+};
+
+/**
+ * Builds the deterministic explanation.
+ *
+ * This is both the week 1 behaviour and the safety net for week 2: whenever the
+ * LLM fails, times out or returns empty text, the UI still gets a useful string.
+ *
+ * @param {object} params
+ * @param {number} params.days
+ * @param {string} params.from
+ * @param {string} params.to
+ * @param {import('../types/contracts').AffectedIssue[]} params.affectedIssues
+ * @param {import('../types/contracts').BlockedIssue[]} params.blockedIssues
+ * @param {import('../types/contracts').RiskLevel} params.riskLevel
+ * @returns {string} Explanation text.
+ */
+export const buildTemplateExplanation = ({
+  days,
+  from,
+  to,
+  affectedIssues,
+  blockedIssues,
+  riskLevel,
+}) => {
+  const absence = `Ausencia de ${days} día(s), del ${from} al ${to}.`;
+
+  if (affectedIssues.length === 0) {
+    return `${absence} No hay issues abiertos asignados: riesgo ${riskLevel}.`;
+  }
+
+  const blocked =
+    blockedIssues.length === 0
+      ? 'sin dependencias cross-team bloqueadas'
+      : `con ${blockedIssues.length} issue(s) bloqueado(s) en otros equipos`;
+
+  return (
+    `${absence} Quedan ${affectedIssues.length} issue(s) abiertos sin responsable, ` +
+    `${blocked}. Riesgo estimado: ${riskLevel}.`
+  );
+};
+
+/**
+ * Builds the message list sent to the model.
+ *
+ * Only aggregate data and issue keys are sent: no summaries, no user names.
+ * Less sensitive data in the prompt means less to worry about, and the model
+ * does not need the full text to write two sentences.
+ *
+ * @param {object} params Same shape as `buildTemplateExplanation`.
+ * @returns {{ role: string, content: { type: string, text: string }[] }[]} Messages.
+ */
+const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLevel }) => {
+  const affectedKeys = affectedIssues.slice(0, 5).map((issue) => issue.key);
+  const blockedKeys = blockedIssues.slice(0, 5).map((issue) => issue.key);
+  const teams = [...new Set(blockedIssues.map((issue) => issue.team))].slice(0, 5);
+
+  const facts = [
+    `Días de ausencia: ${days} (del ${from} al ${to}).`,
+    `Issues abiertos sin responsable: ${affectedIssues.length}.`,
+    affectedKeys.length ? `Claves afectadas: ${affectedKeys.join(', ')}.` : '',
+    `Issues bloqueados en otros equipos: ${blockedIssues.length}.`,
+    blockedKeys.length ? `Claves bloqueadas: ${blockedKeys.join(', ')}.` : '',
+    teams.length ? `Equipos afectados: ${teams.join(', ')}.` : '',
+    `Nivel de riesgo calculado: ${riskLevel}.`,
+  ].filter(Boolean);
+
+  return [
+    {
+      role: 'system',
+      content: [
+        {
+          type: 'text',
+          text:
+            'Eres un jefe de proyecto conciso. Escribes en español, en 2 o 3 frases, ' +
+            'sin markdown, sin listas y sin inventar datos. Explicas el impacto de una ' +
+            'ausencia y qué debe hacer el equipo primero.',
+        },
+      ],
+    },
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `Datos de la simulación:\n${facts.join('\n')}`,
+        },
+      ],
+    },
+  ];
+};
+
+/**
+ * Extracts plain text from a Forge LLM chat response.
+ *
+ * The response content is an array of parts (text, tool calls, ...). Joining the
+ * text parts keeps the contract type (`explanation: string`) intact.
+ *
+ * @param {object} response Raw `chat()` response.
+ * @returns {string} Trimmed text, or an empty string when there is no text part.
+ */
+const textFromResponse = (response) =>
+  (response?.choices?.[0]?.message?.content ?? [])
+    .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join(' ')
+    .trim();
+
+/**
+ * Generates the explanation shown under the risk lozenge.
+ *
+ * Never throws: any failure is logged and replaced by the deterministic
+ * template, because a simulation without an explanation is still valid data.
+ *
+ * @param {object} params Same shape as `buildTemplateExplanation`.
+ * @returns {Promise<string>} Explanation text, always non-empty.
+ */
+export const generateExplanation = async (params) => {
+  const template = buildTemplateExplanation(params);
+
+  try {
+    const model = await pickModelName();
+    const response = await chat({
+      model,
+      // Low temperature: we want a stable, factual summary, not creativity.
+      temperature: 0.2,
+      // Two short sentences fit comfortably; the cap keeps latency low.
+      max_completion_tokens: 350,
+      messages: buildMessages(params),
+    });
+
+    const text = textFromResponse(response);
+
+    if (!text) {
+      throw new Error('empty model response');
+    }
+
+    console.log(`[llm] explanation generated with ${model}`);
+    // Hard cap as a last line of defence: the UI has limited space.
+    return text.slice(0, 800);
+  } catch (err) {
+    console.error('[llm] explanation failed, using template:', err?.message);
+    return template;
+  }
+};
