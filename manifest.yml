@@ -33,7 +33,7 @@ permissions:
     - write:jira-work
     # Week 3: reading the new owner's display name for the handover page.
     - read:jira-user
-    # Week 3: creating the handover page in Confluence.
-    - write:confluence-content
+    # Week 3: creating the handover page in Confluence (v2 API scopes).
+    - write:page:confluence
     # Week 3: discovering a space where the page can be created.
-    - read:confluence-space.summary
+    - read:space:confluence

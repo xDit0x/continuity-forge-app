@@ -4,10 +4,13 @@ import api, { route } from '@forge/api';
  * Confluence side of the handover: one page per handover with a checklist of
  * the issues, who owns them now and a short context note.
  *
- * We use the v1 REST API with `body.storage` (Confluence's HTML-like format)
- * because it is stable and much smaller than hand-building ADF. Everything is
- * called with `asUser()`: Confluence applies the user's own permissions, so the
- * app can never write somewhere the user could not write manually.
+ * We use the **v2** REST API on purpose. The v1 endpoints (`/wiki/rest/api/space`)
+ * now answer `410 Gone` on Confluence Cloud, which is exactly how the first
+ * handover failed after the Jira writes had already succeeded.
+ *
+ * Everything is called with `asUser()`: Confluence applies the user's own
+ * permissions, so the app can never write somewhere the user could not write
+ * manually.
  */
 
 /**
@@ -31,37 +34,51 @@ const escapeHtml = (value) =>
  * Finds a space where the current user can create pages.
  *
  * For the hackathon demo we do not ask for configuration: we take the first
- * global space visible to the user. A real deployment would store the space key
- * in Forge storage from a settings screen (week 3 frontend task for B).
+ * global space visible to the user. A real deployment would store the space in
+ * Forge storage from a settings screen (week 3 frontend task for B).
  *
  * @param {string} [preferredKey] Space key to use when present and visible.
- * @returns {Promise<string>} Space key.
+ * @returns {Promise<{ id: string, key: string }>} Space chosen for the page.
  */
-export const findSpaceKey = async (preferredKey) => {
+export const findSpace = async (preferredKey) => {
   const response = await api.asUser().requestConfluence(
-    route`/wiki/rest/api/space?limit=50&type=global`
+    route`/wiki/api/v2/spaces?limit=50&type=global`
   );
 
   if (!response.ok) {
     console.error(`[confluence] space lookup failed with status ${response.status}`);
     throw new Error(
-      'No se pudo leer Confluence. Comprueba que la app está instalada en Confluence y que tienes acceso a algún espacio.'
+      `No se pudo leer Confluence (HTTP ${response.status}). Comprueba que la app está instalada en Confluence y que tienes acceso a algún espacio.`
     );
   }
 
   const page = await response.json();
   const spaces = page.results ?? [];
   const preferred = spaces.find((space) => space.key === preferredKey);
+  const chosen = preferred ?? spaces[0];
 
-  if (preferred) {
-    return preferred.key;
-  }
-
-  if (spaces.length === 0) {
+  if (!chosen) {
     throw new Error('No hay ningún espacio de Confluence visible para crear el traspaso.');
   }
 
-  return spaces[0].key;
+  return { id: String(chosen.id), key: chosen.key };
+};
+
+/**
+ * Returns the page URL from a v2 response.
+ *
+ * v2 usually includes `_links.base` (for example "https://site.atlassian.net/wiki")
+ * plus a `webui` path. When `base` is missing we rebuild it from the site URL,
+ * which the resolver receives in its context.
+ *
+ * @param {object} created Response body of the create-page call.
+ * @param {string} siteUrl Base site URL, may be empty.
+ * @returns {string} Absolute page URL, or an empty string when unknown.
+ */
+const pageUrlOf = (created, siteUrl) => {
+  const webui = created?._links?.webui ?? '';
+  const base = created?._links?.base ?? (siteUrl ? `${siteUrl}/wiki` : '');
+  return `${base}${webui}`;
 };
 
 /**
@@ -78,12 +95,15 @@ export const findSpaceKey = async (preferredKey) => {
  */
 const buildStorageBody = ({ assigneeName, notes, siteUrl }) => {
   const items = notes
-    .map(
-      ({ key, note }) =>
-        `<li><p><strong><a href="${siteUrl}/browse/${escapeHtml(key)}">${escapeHtml(
-          key
-        )}</a></strong>: ${escapeHtml(note)}</p></li>`
-    )
+    .map(({ key, note }) => {
+      // With no site URL we still render the key, just without a link.
+      const label = escapeHtml(key);
+      const issue = siteUrl
+        ? `<a href="${siteUrl}/browse/${label}">${label}</a>`
+        : `<strong>${label}</strong>`;
+
+      return `<li><p>${issue}: ${escapeHtml(note)}</p></li>`;
+    })
     .join('');
 
   return [
@@ -99,31 +119,29 @@ const buildStorageBody = ({ assigneeName, notes, siteUrl }) => {
  * Creates the handover page in Confluence.
  *
  * @param {object} params
- * @param {string} params.title       Page title.
+ * @param {string} params.title        Page title.
  * @param {string} params.assigneeName Display name of the new owner.
  * @param {{ key: string, note: string }[]} params.notes Notes per issue.
- * @param {string} params.siteUrl     Base URL of the Atlassian site.
- * @param {string} [params.spaceKey]  Preferred space (falls back to discovery).
+ * @param {string} params.siteUrl      Base URL of the Atlassian site.
+ * @param {string} [params.spaceKey]   Preferred space (falls back to discovery).
  * @returns {Promise<{ url: string, spaceKey: string }>} Created page location.
  */
 export const createHandoverPage = async ({ title, assigneeName, notes, siteUrl, spaceKey }) => {
-  const resolvedSpace = await findSpaceKey(spaceKey);
+  const space = await findSpace(spaceKey);
 
-  const response = await api.asUser().requestConfluence(route`/wiki/rest/api/content`, {
+  const response = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      type: 'page',
+      spaceId: space.id,
+      status: 'current',
       title,
-      space: { key: resolvedSpace },
       body: {
-        storage: {
-          value: buildStorageBody({ assigneeName, notes, siteUrl }),
-          representation: 'storage',
-        },
+        representation: 'storage',
+        value: buildStorageBody({ assigneeName, notes, siteUrl }),
       },
     }),
   });
@@ -132,13 +150,11 @@ export const createHandoverPage = async ({ title, assigneeName, notes, siteUrl, 
     // The body can contain user data, so only the status is logged.
     console.error(`[confluence] page creation failed with status ${response.status}`);
     throw new Error(
-      `No se pudo crear la página en Confluence (HTTP ${response.status}). Comprueba permisos en el espacio ${resolvedSpace}.`
+      `No se pudo crear la página en Confluence (HTTP ${response.status}). Comprueba permisos en el espacio ${space.key}.`
     );
   }
 
   const created = await response.json();
-  const base = created?._links?.base ?? `${siteUrl}/wiki`;
-  const webui = created?._links?.webui ?? '';
 
-  return { url: `${base}${webui}`, spaceKey: resolvedSpace };
+  return { url: pageUrlOf(created, siteUrl), spaceKey: space.key };
 };
