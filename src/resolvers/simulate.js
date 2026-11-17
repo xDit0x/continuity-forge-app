@@ -30,6 +30,10 @@ const countDaysInclusive = (from, to) => {
  * @returns {import('../types/contracts').RiskLevel} Risk level.
  */
 const riskFromImpact = (days, affectedCount, blockedCount) => {
+  if (affectedCount === 0) {
+    // Sin issues abiertos no hay nada que traspasar: riesgo minimo.
+    return RISK_LEVELS.LOW;
+  }
   if (blockedCount > 0 || affectedCount >= 5 || days >= 10) {
     return RISK_LEVELS.HIGH;
   }
