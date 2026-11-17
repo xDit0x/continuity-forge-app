@@ -1,0 +1,51 @@
+name: CI
+
+# Runs on every push to main and on every pull request.
+# Deliberately uses NO secrets: this job only needs to prove the code parses
+# and follows the project lint rules. Anything that talks to Atlassian
+# (`forge lint`, `forge deploy`) needs credentials and is intentionally left
+# out so a leaked token can never happen from this repo.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Forge CLI requires Node 24.22.1+ (or 22.23.4+). Keep it in sync
+          # with the runtime declared in manifest.yml (nodejs24.x).
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint source
+        run: npm run lint
+
+  # OPTIONAL: uncomment once a Forge-scoped API token is stored as a
+  # *GitHub Environment* secret (Settings > Environments > forge), with a
+  # required reviewer. Never put a personal token in plain repository secrets.
+  #
+  # forge-lint:
+  #   name: Forge manifest lint
+  #   runs-on: ubuntu-latest
+  #   environment: forge
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: 24
+  #         cache: npm
+  #     - run: npm ci
+  #     - run: npx forge lint
+  #       env:
+  #         FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+  #         FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
