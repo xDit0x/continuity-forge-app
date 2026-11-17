@@ -12,6 +12,27 @@ const MAX_ISSUES = 100;
 const SEARCH_FIELDS = ['summary', 'status', 'duedate', 'issuelinks'];
 
 /**
+ * Hard stop for pagination, in pages of MAX_ISSUES.
+ *
+ * Needed because finished issues may still reach us (server-side filtering is
+ * not something we control). 5 pages means we inspect at most 500 issues before
+ * giving up, which keeps the function inside its execution budget.
+ */
+const MAX_PAGES = 5;
+
+/**
+ * Tells whether an issue is already finished.
+ *
+ * `statusCategory.key` is a stable English value ('new' | 'indeterminate' |
+ * 'done') even when the site is in Spanish and the status is called
+ * "Completado". Status names are localized; this key is not.
+ *
+ * @param {object} issue Raw issue from the Jira REST API.
+ * @returns {boolean} True when the issue is in the Done category.
+ */
+const isDone = (issue) => issue?.fields?.status?.statusCategory?.key === 'done';
+
+/**
  * Escapes a value that is going to be embedded inside a JQL string literal.
  *
  * Account ids are alphanumeric, but validating here protects us from a caller
@@ -67,13 +88,23 @@ export const getAbsenceImpact = async ({ assignee }) => {
   const accountId = toJqlLiteral(assignee);
 
   // Only open work matters for a handover: issues already Done need no owner.
+  //
+  // The category value is quoted on purpose. Unquoted `Done` is parsed as a
+  // status name in some workflows, which silently returns finished issues
+  // (we saw 100 "Completado" issues come back this way).
   const jql =
-    `assignee = "${accountId}" AND statusCategory != Done ORDER BY duedate ASC`;
+    `assignee = "${accountId}" AND statusCategory != "Done" ORDER BY duedate ASC`;
 
   console.log(`[jira] searching open issues for ${accountId}`);
 
-  const issues = [];
+  /**
+   * Open issues collected so far. Filtered client-side too: whichever way Jira
+   * parses the clause, a status category "done" is never open work.
+   */
+  const openIssues = [];
   let nextPageToken;
+  let scanned = 0;
+  let pages = 0;
 
   do {
     const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
@@ -97,22 +128,28 @@ export const getAbsenceImpact = async ({ assignee }) => {
     }
 
     const page = await response.json();
-    issues.push(...(page.issues ?? []));
+    const batch = page.issues ?? [];
+    scanned += batch.length;
+    pages += 1;
+
+    for (const issue of batch) {
+      if (!isDone(issue)) {
+        openIssues.push(issue);
+      }
+      if (openIssues.length >= MAX_ISSUES) {
+        break;
+      }
+    }
+
     nextPageToken = page.nextPageToken;
-  } while (nextPageToken && issues.length < MAX_ISSUES);
+    // Keep paging while the batch is full of finished issues: a user with 200
+    // closed issues and 2 open ones must still see those 2. MAX_PAGES keeps
+    // the worst case bounded (5 pages = 500 issues inspected).
+  } while (nextPageToken && openIssues.length < MAX_ISSUES && pages < MAX_PAGES);
 
-  console.log(`[jira] found ${issues.length} open issues`);
-
-  // Safety net. The JQL already asks for `statusCategory != Done`, but some
-  // demo workflows name a status "Completado" while keeping it in another
-  // category, and a status name must never be trusted as "finished".
-  const openIssues = issues.filter(
-    (issue) => issue.fields?.status?.statusCategory?.key !== 'done'
-  );
-
-  if (openIssues.length !== issues.length) {
+  if (scanned !== openIssues.length) {
     console.log(
-      `[jira] ignored ${issues.length - openIssues.length} issue(s) already done`
+      `[jira] scanned ${scanned} issue(s) in ${pages} page(s), kept ${openIssues.length} open`
     );
   }
 
