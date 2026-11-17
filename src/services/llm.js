@@ -129,9 +129,10 @@ const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLeve
         {
           type: 'text',
           text:
-            'Eres un jefe de proyecto conciso. Escribes en español, en 2 o 3 frases, ' +
-            'sin markdown, sin listas y sin inventar datos. Explicas el impacto de una ' +
-            'ausencia y qué debe hacer el equipo primero.',
+            'Eres un jefe de proyecto muy conciso. Respondes en español con ' +
+            'exactamente 2 frases y máximo 45 palabras: la primera resume el impacto, ' +
+            'la segunda dice la acción más urgente. Sin markdown, sin listas, sin ' +
+            'introducciones y sin inventar datos que no aparezcan en el mensaje.',
         },
       ],
     },
@@ -181,8 +182,8 @@ export const generateExplanation = async (params) => {
       model,
       // Low temperature: we want a stable, factual summary, not creativity.
       temperature: 0.2,
-      // Two short sentences fit comfortably; the cap keeps latency low.
-      max_completion_tokens: 350,
+      // 45 words is roughly 90 tokens: the cap physically prevents an essay.
+      max_completion_tokens: 160,
       messages: buildMessages(params),
     });
 
@@ -194,7 +195,7 @@ export const generateExplanation = async (params) => {
 
     console.log(`[llm] explanation generated with ${model}`);
     // Hard cap as a last line of defence: the UI has limited space.
-    return text.slice(0, 800);
+    return text.slice(0, 320);
   } catch (err) {
     console.error('[llm] explanation failed, using template:', err?.message);
     return template;
