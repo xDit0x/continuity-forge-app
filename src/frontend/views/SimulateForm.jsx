@@ -12,6 +12,7 @@ import {
   Text,
   UserPicker,
 } from '@forge/react';
+import HandoverPanel from './HandoverPanel';
 
 /**
  * Visual mapping for the contract risk levels.
@@ -207,6 +208,15 @@ const SimulateForm = () => {
                 isFixedSize
               />
             </>
+          ) : null}
+
+          {result.affectedIssues.length > 0 ? (
+            // `key` changes with every simulation so the panel starts with a
+            // fresh pre-selection instead of the previous run's issue keys.
+            <HandoverPanel
+              key={result.explanation}
+              issues={result.affectedIssues}
+            />
           ) : null}
         </Stack>
       ) : null}
