@@ -14,17 +14,26 @@ import { generateHandoverNotes } from '../services/llm';
 /**
  * Hard cap on a single handover.
  *
- * A Forge invocation has a time budget and every issue means one Jira write,
- * so we refuse huge batches instead of timing out halfway (the worst outcome:
- * some issues reassigned and no page created).
+ * A Forge UI resolver cannot ask for a longer timeout than 25s (custom
+ * timeouts are only allowed for consumer and scheduled-trigger functions), and
+ * every issue means one Jira write. 20 issues in waves of 5 plus the LLM call
+ * and the Confluence page comfortably fits that budget.
  */
-const MAX_ISSUES_PER_HANDOVER = 25;
+const MAX_ISSUES_PER_HANDOVER = 20;
 
 /**
  * Jira keys look like "CONT-101". Validating here prevents a caller from
  * sending arbitrary paths into the assignee endpoint.
  */
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/;
+
+/**
+ * How many Jira writes run at the same time.
+ *
+ * 5 is a sweet spot: 20 issues go out in 4 waves instead of 20 round trips,
+ * and the site never sees a burst big enough to be throttled.
+ */
+const REASSIGN_CONCURRENCY = 5;
 
 /**
  * Validates the handover payload sent by the frontend.
@@ -71,10 +80,12 @@ const buildTitle = () => {
 };
 
 /**
- * Reassigns the issues one by one, stopping at the first failure.
+ * Reassigns the issues in small parallel batches, stopping at the first failure.
  *
- * Sequential on purpose: Jira write endpoints are not designed for bursts, and
- * stopping early lets us tell the user exactly which issues already moved.
+ * Sequential writes were too slow: 20 issues at ~1s each blew past the function
+ * timeout and left the handover half done. Groups of 5 keep us well inside the
+ * budget without hammering Jira; `allSettled` means one bad key still lets the
+ * successful writes in the same batch be reported.
  *
  * @param {string[]} issueKeys Issues to move.
  * @param {string} assignee AccountId of the new owner.
@@ -83,14 +94,23 @@ const buildTitle = () => {
 const reassignAll = async (issueKeys, assignee) => {
   const reassigned = [];
 
-  for (const key of issueKeys) {
-    try {
-      await reassignIssue(key, assignee);
-      reassigned.push({ key, to: assignee });
-    } catch (err) {
+  for (let index = 0; index < issueKeys.length; index += REASSIGN_CONCURRENCY) {
+    const chunk = issueKeys.slice(index, index + REASSIGN_CONCURRENCY);
+    const results = await Promise.allSettled(
+      chunk.map((key) => reassignIssue(key, assignee))
+    );
+
+    results.forEach((result, position) => {
+      if (result.status === 'fulfilled') {
+        reassigned.push({ key: chunk[position], to: assignee });
+      }
+    });
+
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) {
       const done = reassigned.map((item) => item.key).join(', ') || 'ninguno';
       throw new Error(
-        `${err.message} Ya se habían reasignado: ${done}. Revisa permisos y vuelve a intentarlo.`
+        `${failure.reason?.message ?? 'Error al reasignar.'} Ya se habían reasignado: ${done}. Revisa permisos y vuelve a intentarlo.`
       );
     }
   }
@@ -139,9 +159,14 @@ export const handover = async (req) => {
     throw new Error(`Estos issues ya no están disponibles: ${missing.join(', ')}.`);
   }
 
-  const assigneeName = await getUserDisplayName(assignee);
-  const notes = await generateHandoverNotes(issues);
+  // The note generation (one LLM call) and the name lookup are independent of
+  // the writes, so they run while the first batch is on its way. This is the
+  // difference between ~14s and ~20s for a 20-issue handover.
+  const notesPromise = generateHandoverNotes(issues);
+  const namePromise = getUserDisplayName(assignee);
+
   const reassigned = await reassignAll(uniqueKeys, assignee);
+  const [notes, assigneeName] = await Promise.all([notesPromise, namePromise]);
 
   let page;
   try {

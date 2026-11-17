@@ -271,8 +271,8 @@ export const generateHandoverNotes = async (issues) => {
     const response = await chat({
       model,
       temperature: 0.2,
-      // ~35 tokens per note: enough for one useful sentence each.
-      max_completion_tokens: Math.min(1200, issues.length * 45 + 80),
+      // ~30 tokens per note keeps the batch inside the resolver time budget.
+      max_completion_tokens: Math.min(900, issues.length * 35 + 60),
       messages: [
         {
           role: 'system',
@@ -281,7 +281,7 @@ export const generateHandoverNotes = async (issues) => {
               type: 'text',
               text:
                 'Eres un jefe de proyecto que prepara un traspaso. Para cada issue ' +
-                'escribes UNA frase en español, máximo 25 palabras, con el contexto ' +
+                'escribes UNA frase en español, máximo 15 palabras, con el contexto ' +
                 'que necesita quien lo recoja y el siguiente paso. ' +
                 'Responde SOLO con un array JSON válido, sin markdown, con la forma ' +
                 '[{"key":"ABC-1","note":"..."}]. No inventes datos.',

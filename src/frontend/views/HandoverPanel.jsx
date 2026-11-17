@@ -33,11 +33,11 @@ import {
 /**
  * Must match MAX_ISSUES_PER_HANDOVER in `src/resolvers/handover.js`.
  *
- * A single handover does one Jira write per issue, and a Forge invocation has a
- * time budget. The resolver rejects bigger batches, so the UI enforces the same
- * limit up front instead of letting the user hit an error after selecting 100.
+ * A single handover does one Jira write per issue and a UI resolver cannot ask
+ * for more than 25s of runtime, so bigger batches would time out halfway. The
+ * UI enforces the same limit before the user clicks "Confirmar".
  */
-const MAX_SELECTION = 25;
+const MAX_SELECTION = 20;
 
 /**
  * @param {object} props
