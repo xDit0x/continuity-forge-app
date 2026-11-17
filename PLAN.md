@@ -102,10 +102,10 @@
 
 ## Puntos de sincronización obligatorios (reuniones 15 min)
 
-| Cuándo | Qué se sincroniza |
-|---|---|
-| Fin Semana 0 | Contratos congelados, repo funcionando, CI verde |
-| Mitad Semana 1 | A confirma que `simulate.ts` devuelve contrato exacto |
-| Fin Semana 2 | `explanation` del LLM se renderiza bien en UI |
-| Fin Semana 3 | Página de Confluence se crea y link funciona |
-| Inicio Semana 5 | Datos de demo sembrados y guion del vídeo acordado |
+| Cuándo          | Qué se sincroniza                                     |
+| --------------- | ----------------------------------------------------- |
+| Fin Semana 0    | Contratos congelados, repo funcionando, CI verde      |
+| Mitad Semana 1  | A confirma que `simulate.ts` devuelve contrato exacto |
+| Fin Semana 2    | `explanation` del LLM se renderiza bien en UI         |
+| Fin Semana 3    | Página de Confluence se crea y link funciona          |
+| Inicio Semana 5 | Datos de demo sembrados y guion del vídeo acordado    |
