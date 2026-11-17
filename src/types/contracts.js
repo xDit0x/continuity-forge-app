@@ -1,0 +1,94 @@
+/**
+ * Shared contract between the backend (resolvers) and the UI Kit frontend.
+ *
+ * FROZEN CONTRACT: this file is the single source of truth for the payloads
+ * exchanged through `invoke()`. Do not change it without a team sync, because
+ * both people (and both AIs) code against these shapes.
+ *
+ * We use JSDoc instead of TypeScript on purpose: the Forge runtime executes
+ * the backend JavaScript as-is (there is no transpile step), so types must be
+ * documentation only. Editors still autocomplete them.
+ */
+
+/**
+ * Risk levels returned by the simulator.
+ *
+ * Using an object instead of bare strings avoids typos like 'High' vs 'high'
+ * and lets the UI iterate over the possible values.
+ *
+ * @readonly
+ * @enum {string}
+ */
+export const RISK_LEVELS = Object.freeze({
+  LOW: 'low',
+  MEDIUM: 'medium',
+  HIGH: 'high',
+});
+
+/**
+ * @typedef {typeof RISK_LEVELS[keyof typeof RISK_LEVELS]} RiskLevel
+ */
+
+/**
+ * Input of the `simulate` resolver.
+ *
+ * @typedef {object} SimulateRequest
+ * @property {string} assignee Atlassian accountId of the person going away.
+ * @property {string} from     First day of the absence, ISO-8601 (YYYY-MM-DD).
+ * @property {string} to       Last day of the absence, ISO-8601 (YYYY-MM-DD).
+ */
+
+/**
+ * A Jira issue that will be left without its owner during the absence.
+ *
+ * @typedef {object} AffectedIssue
+ * @property {string} key     Issue key, for example "CONT-101".
+ * @property {string} summary Issue summary as shown in Jira.
+ * @property {string} status  Current workflow status name.
+ * @property {string} dueDate ISO-8601 due date, or an empty string if unset.
+ */
+
+/**
+ * An issue that cannot move forward because it depends on another one.
+ *
+ * @typedef {object} BlockedIssue
+ * @property {string}   key        Issue key of the blocked issue.
+ * @property {string}   summary    Summary of the blocked issue.
+ * @property {string[]} blockedBy  Issue keys this one depends on.
+ * @property {string}   team       Owning team name, used to group the UI list.
+ */
+
+/**
+ * Output of the `simulate` resolver.
+ *
+ * `explanation` is ALWAYS a string, never null: during week 1 it is a static
+ * template, from week 2 it comes from the LLM. Keeping the same type means the
+ * frontend does not change between both weeks.
+ *
+ * @typedef {object} SimulateResponse
+ * @property {RiskLevel}      riskLevel      Overall risk of the absence.
+ * @property {AffectedIssue[]} affectedIssues Issues owned by the absent person.
+ * @property {BlockedIssue[]}  blockedIssues  Cross-team blockers found.
+ * @property {string}          explanation    Human readable summary.
+ */
+
+/**
+ * Input of the `handover` resolver.
+ *
+ * @typedef {object} HandoverRequest
+ * @property {string[]} issueKeys  Issues to reassign.
+ * @property {string}   assignee   Atlassian accountId of the new owner.
+ */
+
+/**
+ * Output of the `handover` resolver.
+ *
+ * @typedef {object} HandoverResponse
+ * @property {{ key: string, to: string }[]} reassigned        Issues already reassigned.
+ * @property {string}                        confluencePageUrl Public URL of the handover page.
+ * @property {{ key: string, note: string }[]} notes           Per-issue context note.
+ */
+
+// Re-exported for convenience so consumers can import types and values from
+// the same module: `import { RISK_LEVELS } from '../types/contracts'`.
+export default { RISK_LEVELS };
