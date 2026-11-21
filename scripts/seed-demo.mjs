@@ -1,0 +1,290 @@
+#!/usr/bin/env node
+/**
+ * Seed de datos para la demo de Continuity.
+ *
+ * Crea un juego pequeño y reconocible de issues en UN proyecto concreto:
+ *   - 3 issues abiertos asignados a ti (con due date),
+ *   - 1 issue que bloquea a otro (link "Blocks" real),
+ *   - 1 issue ya cerrado (para el "resumen al volver").
+ *
+ * Se ejecuta en TU máquina con TU token: el token no se guarda, no se envía a
+ * ningún sitio y no pasa por la app. Usa la API REST de Jira con Basic auth.
+ *
+ * Uso:
+ *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs --list
+ *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT
+ *
+ * Crea un token en https://id.atlassian.com/manage-profile/security/api-tokens
+ */
+
+const SITE = process.env.ATLASSIAN_SITE ?? 'one-atlas-nghv.atlassian.net';
+const EMAIL = process.env.ATLASSIAN_EMAIL;
+const TOKEN = process.env.ATLASSIAN_TOKEN;
+
+const PREFIX = '[DEMO]';
+const BASE_URL = `https://${SITE}/rest/api/3`;
+
+/**
+ * Credenciales en Basic auth. Se calculan una vez y nunca se imprimen.
+ */
+const AUTH_HEADER = `Basic ${Buffer.from(`${EMAIL}:${TOKEN}`).toString('base64')}`;
+
+/**
+ * Llamada a la API de Jira.
+ *
+ * Cualquier error se propaga con el código HTTP y un trozo del cuerpo, porque
+ * el fallo típico (falta de permiso, proyecto inexistente) solo se entiende
+ * mirando ese mensaje.
+ *
+ * @param {string} path Ruta relativa a https://<site>/rest/api/3.
+ * @param {object} [init] Opciones de fetch.
+ * @returns {Promise<any>} Cuerpo parseado (o null en 204).
+ */
+const jira = async (path, init = {}) => {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      Authorization: AUTH_HEADER,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(init.headers ?? {}),
+    },
+  });
+
+  const body = await response.text();
+
+  if (!response.ok) {
+    throw new Error(
+      `${init.method ?? 'GET'} ${path} → HTTP ${response.status}\n${body.slice(0, 600)}`
+    );
+  }
+
+  return body ? JSON.parse(body) : null;
+};
+
+/**
+ * Fecha ISO a N días de hoy (para las due dates del demo).
+ *
+ * @param {number} days Offset en días.
+ * @returns {string} YYYY-MM-DD.
+ */
+const inDays = (days) => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Lista los proyectos visibles con su key, para que el usuario elija uno.
+ */
+const listProjects = async () => {
+  const page = await jira('/project/search?maxResults=50&orderBy=name');
+
+  console.log('\nProyectos visibles:\n');
+  for (const project of page.values ?? []) {
+    console.log(`  ${project.key.padEnd(10)} ${project.name}`);
+  }
+  console.log('\nVuelve a ejecutar el script con la key elegida, por ejemplo:');
+  console.log(`  node scripts/seed-demo.mjs ${page.values?.[0]?.key ?? 'CONT'}\n`);
+};
+
+/**
+ * Devuelve el primer tipo de issue no-subtarea del proyecto.
+ *
+ * "Task" es el más seguro: los proyectos con plantilla Scrum pueden exigir
+ * sprint o story points en las historias.
+ *
+ * @param {string} projectKey Key del proyecto.
+ * @returns {Promise<{ id: string, name: string }>} Tipo de issue.
+ */
+const pickIssueType = async (projectKey) => {
+  const page = await jira(`/issue/createmeta/${projectKey}/issuetypes?maxResults=50`);
+  const candidates = (page.issueTypes ?? []).filter((type) => !type.subtask);
+  const task = candidates.find((type) => /^task$/i.test(type.name)) ?? candidates[0];
+
+  if (!task) {
+    throw new Error(`El proyecto ${projectKey} no tiene tipos de issue donde crear.`);
+  }
+
+  return task;
+};
+
+/**
+ * Crea un issue y devuelve su key.
+ *
+ * @param {object} params
+ * @param {string} params.projectKey
+ * @param {string} params.issueTypeId
+ * @param {string} params.summary
+ * @param {string} [params.accountId] Asignado (opcional).
+ * @param {string} [params.dueDate] Due date YYYY-MM-DD (opcional).
+ * @returns {Promise<string>} Key del issue creado.
+ */
+const createIssue = async ({ projectKey, issueTypeId, summary, accountId, dueDate }) => {
+  const fields = {
+    project: { key: projectKey },
+    issuetype: { id: issueTypeId },
+    summary,
+    description: {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Issue de demo creado por scripts/seed-demo.mjs.' }],
+        },
+      ],
+    },
+  };
+
+  if (accountId) {
+    fields.assignee = { accountId };
+  }
+  if (dueDate) {
+    fields.duedate = dueDate;
+  }
+
+  const created = await jira('/issue', {
+    method: 'POST',
+    body: JSON.stringify({ fields }),
+  });
+
+  return created.key;
+};
+
+/**
+ * Enlaza "blocker blocks blocked".
+ *
+ * En Jira, el issue que bloquea va en `outwardIssue` (etiqueta "blocks") y el
+ * bloqueado en `inwardIssue` ("is blocked by"). La app busca justo ese
+ * `outwardIssue`, así que el orden importa.
+ *
+ * @param {string} blockerKey Issue que bloquea.
+ * @param {string} blockedKey Issue bloqueado.
+ */
+const linkBlocks = async (blockerKey, blockedKey) => {
+  await jira('/issueLink', {
+    method: 'POST',
+    body: JSON.stringify({
+      type: { name: 'Blocks' },
+      inwardIssue: { key: blockedKey },
+      outwardIssue: { key: blockerKey },
+    }),
+  });
+};
+
+/**
+ * Mueve un issue a la primera transición que lo deje en la categoría Done.
+ *
+ * @param {string} issueKey Issue a cerrar.
+ * @returns {Promise<boolean>} true si se cerró, false si el workflow no permite.
+ */
+const closeIssue = async (issueKey) => {
+  const { transitions = [] } = await jira(`/issue/${issueKey}/transitions`);
+
+  const done = transitions.find(
+    (transition) => transition.to?.statusCategory?.key === 'done'
+  );
+
+  if (!done) {
+    return false;
+  }
+
+  await jira(`/issue/${issueKey}/transitions`, {
+    method: 'POST',
+    body: JSON.stringify({ transition: { id: done.id } }),
+  });
+
+  return true;
+};
+
+/**
+ * Punto de entrada.
+ */
+const main = async () => {
+  if (!EMAIL || !TOKEN) {
+    console.error(
+      '\nFaltan credenciales. Ejecuta así:\n\n' +
+        '  ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs --list\n\n' +
+        'El token se crea en https://id.atlassian.com/manage-profile/security/api-tokens\n'
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const args = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+  const wantsList = process.argv.includes('--list');
+
+  const me = await jira('/myself');
+  console.log(`\nConectado como ${me.displayName} <${me.emailAddress}> en ${SITE}`);
+
+  if (wantsList || args.length === 0) {
+    await listProjects();
+    return;
+  }
+
+  const projectKey = args[0].toUpperCase();
+  const issueType = await pickIssueType(projectKey);
+  console.log(`Proyecto ${projectKey}, tipo de issue: ${issueType.name}\n`);
+
+  console.log('Creando issues abiertos…');
+  const first = await createIssue({
+    projectKey,
+    issueTypeId: issueType.id,
+    summary: `${PREFIX} Preparar el traspaso de la release 2.0`,
+    accountId: me.accountId,
+    dueDate: inDays(3),
+  });
+  const second = await createIssue({
+    projectKey,
+    issueTypeId: issueType.id,
+    summary: `${PREFIX} Revisar la propuesta de compliance`,
+    accountId: me.accountId,
+    dueDate: inDays(7),
+  });
+  const third = await createIssue({
+    projectKey,
+    issueTypeId: issueType.id,
+    summary: `${PREFIX} Cerrar incidencias del sprint anterior`,
+    accountId: me.accountId,
+    dueDate: inDays(10),
+  });
+
+  console.log('Creando la dependencia cross-team…');
+  const blocked = await createIssue({
+    projectKey,
+    issueTypeId: issueType.id,
+    summary: `${PREFIX} Aprobar los cambios de API (bloqueado por la release)`,
+    dueDate: inDays(5),
+  });
+  await linkBlocks(first, blocked);
+
+  console.log('Creando un issue ya cerrado (para el resumen al volver)…');
+  const closed = await createIssue({
+    projectKey,
+    issueTypeId: issueType.id,
+    summary: `${PREFIX} Documentar el proceso de release`,
+    accountId: me.accountId,
+  });
+  const wasClosed = await closeIssue(closed);
+
+  console.log('\nListo. Issues creados:');
+  console.log(`  ${first}   abierto  → tu issue principal (bloquea a ${blocked})`);
+  console.log(`  ${second}  abierto`);
+  console.log(`  ${third}   abierto`);
+  console.log(`  ${blocked}  abierto, bloqueado por ${first}`);
+  console.log(
+    `  ${closed}  ${wasClosed ? 'cerrado (cuenta para "resumen al volver")' : 'abierto: el workflow no permitía cerrarlo'}`
+  );
+
+  console.log('\nPara la demo con esta app:');
+  console.log(`  1. Simula tu ausencia con un rango que incluya HOY (${inDays(0)}).`);
+  console.log('  2. Deberías ver 3 issues sin responsable y 1 dependencia bloqueada.');
+  console.log('  3. Traspasa los issues y revisa la página creada en Confluence.');
+  console.log('  4. Abre el "resumen al volver" con el mismo rango.\n');
+};
+
+main().catch((error) => {
+  console.error(`\nError: ${error.message}\n`);
+  process.exitCode = 1;
+});
