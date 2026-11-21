@@ -84,33 +84,40 @@ const pageUrlOf = (created, siteUrl) => {
 /**
  * Builds the storage-format body of the handover page.
  *
- * Kept as a pure function so it is trivial to change the page layout without
- * touching the network code.
+ * Grouped by new owner: with a per-issue handover, "who owns what" is the first
+ * thing the person receiving the work needs to see.
  *
  * @param {object} params
- * @param {string} params.assigneeName Display name of the new owner.
+ * @param {{ name: string, keys: string[] }[]} params.groups Issues grouped by owner.
  * @param {{ key: string, note: string }[]} params.notes Notes per issue.
  * @param {string} params.siteUrl Base URL used for issue links.
  * @returns {string} Confluence storage HTML.
  */
-const buildStorageBody = ({ assigneeName, notes, siteUrl }) => {
-  const items = notes
-    .map(({ key, note }) => {
-      // With no site URL we still render the key, just without a link.
-      const label = escapeHtml(key);
-      const issue = siteUrl
-        ? `<a href="${siteUrl}/browse/${label}">${label}</a>`
-        : `<strong>${label}</strong>`;
+const buildStorageBody = ({ groups, notes, siteUrl }) => {
+  const noteByKey = new Map(notes.map((item) => [item.key, item.note]));
 
-      return `<li><p>${issue}: ${escapeHtml(note)}</p></li>`;
+  const sections = groups
+    .map(({ name, keys }) => {
+      const items = keys
+        .map((key) => {
+          // With no site URL we still render the key, just without a link.
+          const label = escapeHtml(key);
+          const issue = siteUrl
+            ? `<a href="${siteUrl}/browse/${label}">${label}</a>`
+            : `<strong>${label}</strong>`;
+
+          return `<li><p>${issue}: ${escapeHtml(noteByKey.get(key) ?? '')}</p></li>`;
+        })
+        .join('');
+
+      return `<h3>${escapeHtml(name)}</h3><ul>${items}</ul>`;
     })
     .join('');
 
   return [
     '<h2>Traspaso de trabajo</h2>',
-    `<p>Nuevo responsable: <strong>${escapeHtml(assigneeName)}</strong>.</p>`,
     '<p>Issues reasignados y contexto para retomarlos:</p>',
-    `<ul>${items}</ul>`,
+    sections,
     '<p><em>Generado por Continuity a partir de la simulación de ausencia.</em></p>',
   ].join('');
 };
@@ -120,13 +127,13 @@ const buildStorageBody = ({ assigneeName, notes, siteUrl }) => {
  *
  * @param {object} params
  * @param {string} params.title        Page title.
- * @param {string} params.assigneeName Display name of the new owner.
+ * @param {{ name: string, keys: string[] }[]} params.groups Issues grouped by owner.
  * @param {{ key: string, note: string }[]} params.notes Notes per issue.
  * @param {string} params.siteUrl      Base URL of the Atlassian site.
  * @param {string} [params.spaceKey]   Preferred space (falls back to discovery).
  * @returns {Promise<{ url: string, spaceKey: string }>} Created page location.
  */
-export const createHandoverPage = async ({ title, assigneeName, notes, siteUrl, spaceKey }) => {
+export const createHandoverPage = async ({ title, groups, notes, siteUrl, spaceKey }) => {
   const space = await findSpace(spaceKey);
 
   const response = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
@@ -141,7 +148,7 @@ export const createHandoverPage = async ({ title, assigneeName, notes, siteUrl, 
       title,
       body: {
         representation: 'storage',
-        value: buildStorageBody({ assigneeName, notes, siteUrl }),
+        value: buildStorageBody({ groups, notes, siteUrl }),
       },
     }),
   });

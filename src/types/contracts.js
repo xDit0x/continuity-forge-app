@@ -73,11 +73,30 @@ export const RISK_LEVELS = Object.freeze({
  */
 
 /**
+ * One issue and the person who receives it.
+ *
+ * Used by `HandoverRequest.assignments` so a handover can split the work:
+ * backend issues to one person, compliance issues to another.
+ *
+ * @typedef {object} HandoverAssignment
+ * @property {string} key      Issue key, for example "CONT-101".
+ * @property {string} assignee Atlassian accountId of the new owner for that issue.
+ */
+
+/**
  * Input of the `handover` resolver.
  *
+ * Two accepted shapes:
+ * - `assignments`: one owner per issue (preferred, week 4).
+ * - `issueKeys` + `assignee`: everyone goes to the same person (the week 3
+ *   shape, still supported so the current UI keeps working while B migrates).
+ *
+ * When both are present, `assignments` wins.
+ *
  * @typedef {object} HandoverRequest
- * @property {string[]} issueKeys  Issues to reassign.
- * @property {string}   assignee   Atlassian accountId of the new owner.
+ * @property {HandoverAssignment[]} [assignments] One owner per issue.
+ * @property {string[]}             [issueKeys]   Issues to reassign (legacy).
+ * @property {string}               [assignee]    Single new owner (legacy).
  */
 
 /**
