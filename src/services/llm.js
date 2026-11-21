@@ -318,3 +318,101 @@ export const generateHandoverNotes = async (issues) => {
     return fallback;
   }
 };
+
+/**
+ * Deterministic version of the "welcome back" summary.
+ *
+ * @param {object} params Same shape as `generateReturnSummary`.
+ * @returns {string} Summary text.
+ */
+const buildReturnTemplate = ({ absentDays, openIssues, completedWhileAway }) => {
+  if (openIssues.length === 0 && completedWhileAway.length === 0) {
+    return `Volviste tras ${absentDays} día(s): no tienes issues abiertos ni se cerró nada asignado a ti.`;
+  }
+
+  const open =
+    openIssues.length === 0
+      ? 'ningún issue abierto'
+      : `${openIssues.length} issue(s) abierto(s)`;
+  const done =
+    completedWhileAway.length === 0
+      ? 'nada se completó'
+      : `${completedWhileAway.length} issue(s) se completaron`;
+
+  return `Volviste tras ${absentDays} día(s): te esperan ${open} y ${done} mientras estabas fuera.`;
+};
+
+/**
+ * Writes the "what happened while you were away" summary.
+ *
+ * Same resilience rule as the other generators: the model improves the wording,
+ * but the deterministic template guarantees the UI always has a string.
+ *
+ * @param {object} params
+ * @param {number} params.absentDays
+ * @param {string} params.from
+ * @param {string} params.to
+ * @param {import('../types/contracts').AffectedIssue[]} params.openIssues
+ * @param {import('../types/contracts').AffectedIssue[]} params.completedWhileAway
+ * @returns {Promise<string>} Summary text, always non-empty.
+ */
+export const generateReturnSummary = async (params) => {
+  const template = buildReturnTemplate(params);
+
+  try {
+    const model = await pickModelName();
+    const { absentDays, from, to, openIssues, completedWhileAway } = params;
+    const facts = [
+      `Días fuera: ${absentDays} (del ${from} al ${to}).`,
+      `Issues abiertos esperando a la persona: ${openIssues.length}.`,
+      openIssues.length
+        ? `Claves: ${openIssues.slice(0, 5).map((issue) => issue.key).join(', ')}.`
+        : '',
+      `Issues completados durante la ausencia: ${completedWhileAway.length}.`,
+      completedWhileAway.length
+        ? `Claves cerradas: ${completedWhileAway
+            .slice(0, 5)
+            .map((issue) => issue.key)
+            .join(', ')}.`
+        : '',
+    ].filter(Boolean);
+
+    const response = await chat({
+      model,
+      temperature: 0.2,
+      max_completion_tokens: 160,
+      messages: [
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'text',
+              text:
+                'Eres un jefe de proyecto dando la bienvenida a alguien que vuelve ' +
+                'de una ausencia. Respondes en español con exactamente 2 frases y ' +
+                'máximo 45 palabras: la primera resume qué encontró, la segunda dice ' +
+                'por dónde empezar. Sin markdown, sin listas, sin inventar fechas ni ' +
+                'datos que no aparezcan en el mensaje.',
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: facts.join('\n') }],
+        },
+      ],
+    });
+
+    const text = textFromResponse(response);
+
+    if (!text) {
+      throw new Error('empty model response');
+    }
+
+    console.log(`[llm] return summary generated with ${model}`);
+    return text.slice(0, 320);
+  } catch (err) {
+    console.error('[llm] return summary failed, using template:', err?.message);
+    return template;
+  }
+};

@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { nextDay } from '../utils/dates';
 
 /**
  * Maximum number of issues we are willing to read per simulation.
@@ -200,6 +201,56 @@ export const getAbsenceImpact = async ({ assignee }) => {
     affectedIssues,
     blockedIssues: Array.from(blockedByKey.values()),
   };
+};
+
+/**
+ * Issues that were completed while the person was away.
+ *
+ * Reads Jira with the absence window as an `updated` range. We ask for Done
+ * issues only, then filter again in code: the same "JQL said Done but returned
+ * finished issues anyway" problem bit us before, and here the direction of the
+ * filter matters (we want exactly the finished ones).
+ *
+ * @param {{ assignee: string, from: string, to: string }} params
+ * @returns {Promise<import('../types/contracts').AffectedIssue[]>} Completed issues.
+ */
+export const getCompletedDuringAbsence = async ({ assignee, from, to }) => {
+  const accountId = toJqlLiteral(assignee);
+
+  const jql =
+    `assignee = "${accountId}" AND statusCategory = "Done" ` +
+    `AND updated >= "${from}" AND updated < "${nextDay(to)}" ORDER BY updated DESC`;
+
+  console.log(`[jira] searching issues completed between ${from} and ${to}`);
+
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jql,
+      fields: ['summary', 'status', 'duedate'],
+      maxResults: MAX_ISSUES,
+    }),
+  });
+
+  if (!response.ok) {
+    console.error(`[jira] completed search failed with status ${response.status}`);
+    throw new Error(`Jira search failed (HTTP ${response.status}).`);
+  }
+
+  const page = await response.json();
+
+  return (page.issues ?? [])
+    .filter(isDone)
+    .map((issue) => ({
+      key: issue.key,
+      summary: issue.fields?.summary ?? '',
+      status: issue.fields?.status?.name ?? 'Unknown',
+      dueDate: issue.fields?.duedate ?? '',
+    }));
 };
 
 /**

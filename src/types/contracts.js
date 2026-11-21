@@ -89,6 +89,31 @@ export const RISK_LEVELS = Object.freeze({
  * @property {{ key: string, note: string }[]} notes           Per-issue context note.
  */
 
+/**
+ * Input of the `returnSummary` resolver (week 4).
+ *
+ * Same shape as `SimulateRequest` on purpose: B can reuse the user picker and
+ * the two date pickers instead of building a second form.
+ *
+ * @typedef {object} ReturnSummaryRequest
+ * @property {string} assignee Atlassian accountId of the person coming back.
+ * @property {string} from     First day of the absence, ISO-8601 (YYYY-MM-DD).
+ * @property {string} to       Last day of the absence, ISO-8601 (YYYY-MM-DD).
+ */
+
+/**
+ * Output of the `returnSummary` resolver (week 4).
+ *
+ * Answers "what happened while I was away?": what is waiting for you, what got
+ * finished without you, and a two-sentence summary written by the LLM.
+ *
+ * @typedef {object} ReturnSummaryResponse
+ * @property {number}          absentDays           Days covered by the absence.
+ * @property {AffectedIssue[]} openIssues           Open issues assigned to you right now.
+ * @property {AffectedIssue[]} completedWhileAway   Issues finished during the absence.
+ * @property {string}          explanation          Human readable summary.
+ */
+
 // Re-exported for convenience so consumers can import types and values from
 // the same module: `import { RISK_LEVELS } from '../types/contracts'`.
 export default { RISK_LEVELS };

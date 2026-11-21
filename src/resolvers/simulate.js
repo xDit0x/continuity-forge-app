@@ -1,22 +1,8 @@
+import { countDaysInclusive } from '../utils/dates';
+import { validateAbsencePayload } from './absence';
 import { getAbsenceImpact } from '../services/jira';
 import { generateExplanation } from '../services/llm';
 import { RISK_LEVELS } from '../types/contracts';
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-/**
- * Number of calendar days covered by the absence, both ends included.
- *
- * @param {string} from ISO-8601 date.
- * @param {string} to   ISO-8601 date.
- * @returns {number} Positive integer.
- */
-const countDaysInclusive = (from, to) => {
-  const fromTime = Date.parse(from);
-  const toTime = Date.parse(to);
-  // Both dates are already validated, so the difference is never negative.
-  return Math.floor((toTime - fromTime) / MS_PER_DAY) + 1;
-};
 
 /**
  * Turns the raw impact into a risk level.
@@ -45,36 +31,6 @@ const riskFromImpact = (days, affectedCount, blockedCount) => {
 };
 
 /**
- * Validates the payload sent by the frontend.
- *
- * Throwing inside a resolver rejects the `invoke()` promise on the frontend,
- * which is how we surface validation errors to the UI.
- *
- * @param {import('../types/contracts').SimulateRequest} payload
- * @returns {string | null} Error message, or null when the payload is valid.
- */
-const validate = (payload) => {
-  if (!payload || typeof payload !== 'object') {
-    return 'Missing simulate payload.';
-  }
-  const { assignee, from, to } = payload;
-
-  if (!assignee || typeof assignee !== 'string') {
-    return 'The "assignee" field is required.';
-  }
-  if (Number.isNaN(Date.parse(from))) {
-    return 'The "from" field must be a valid ISO-8601 date.';
-  }
-  if (Number.isNaN(Date.parse(to))) {
-    return 'The "to" field must be a valid ISO-8601 date.';
-  }
-  if (Date.parse(from) > Date.parse(to)) {
-    return 'The "from" date must be before or equal to the "to" date.';
-  }
-  return null;
-};
-
-/**
  * Simulates an absence and returns its operational impact.
  *
  * Reads real Jira data through `src/services/jira.js`, then asks the LLM for a
@@ -89,7 +45,7 @@ const validate = (payload) => {
  */
 export const simulateAbsence = async (req) => {
   const payload = req?.payload ?? {};
-  const error = validate(payload);
+  const error = validateAbsencePayload(payload);
 
   if (error) {
     throw new Error(error);
