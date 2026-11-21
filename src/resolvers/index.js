@@ -1,4 +1,5 @@
 import Resolver from '@forge/resolver';
+import { getAbsences, registerAbsence } from './absences';
 import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
@@ -16,5 +17,10 @@ resolver.define('handover', handover);
 // Week 4 endpoint for B's "welcome back" screen: what is waiting for you and
 // what got finished while you were away.
 resolver.define('returnSummary', returnSummary);
+
+// Registered absences (Forge Storage): saved after a confirmed handover and
+// listed by the "Welcome back" screen so nobody types their dates twice.
+resolver.define('registerAbsence', registerAbsence);
+resolver.define('listAbsences', getAbsences);
 
 export const handler = resolver.getDefinitions();

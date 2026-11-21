@@ -26,7 +26,6 @@ import {
   xcss,
 } from '@forge/react';
 import HandoverPanel from './HandoverPanel';
-import { APP_VERSION } from '../version';
 
 /* -------------------------------------------------------------------------- */
 /*  Styles                                                                    */
@@ -212,6 +211,9 @@ const SimulateForm = () => {
   const [isLoading, setIsLoading] = useState(false);
   // True once the handover finished: drives step 3 of the progress tracker.
   const [isHandedOver, setIsHandedOver] = useState(false);
+  // Result of registering the absence after the handover: 'saved', an error
+  // message, or '' while nothing happened yet.
+  const [absenceStatus, setAbsenceStatus] = useState('');
   // Changing this number remounts the UserPicker, which is the only way to
   // empty it: UI Kit's UserPicker keeps its selection internally.
   const [formKey, setFormKey] = useState(0);
@@ -219,6 +221,7 @@ const SimulateForm = () => {
   const resetSimulation = () => {
     setResult(null);
     setSimulatedRange(null);
+    setAbsenceStatus('');
     setError('');
     setAssignee('');
     setFrom('');
@@ -242,12 +245,36 @@ const SimulateForm = () => {
       const response = await invoke('simulate', { assignee, from, to });
       // Range first: the results render as soon as `result` is set, and the
       // "días" card reads the range.
-      setSimulatedRange({ from, to });
+      // The person is stored too: the picker may change before the handover.
+      setSimulatedRange({ from, to, assignee });
       setResult(response);
     } catch (err) {
       setError(err?.message || 'Could not complete the simulation.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /**
+   * After a confirmed handover the absence is real: register it so it shows up
+   * in "Welcome back". A failure here never undoes the handover, it only shows
+   * a warning.
+   */
+  const handleHandoverDone = async (response) => {
+    setIsHandedOver(true);
+    if (!simulatedRange) {
+      return;
+    }
+    try {
+      await invoke('registerAbsence', {
+        assignee: simulatedRange.assignee,
+        from: simulatedRange.from,
+        to: simulatedRange.to,
+        handoverPageUrl: response?.confluencePageUrl ?? '',
+      });
+      setAbsenceStatus('saved');
+    } catch (err) {
+      setAbsenceStatus(err?.message || 'Could not register the absence.');
     }
   };
 
@@ -287,19 +314,11 @@ const SimulateForm = () => {
   return (
     <Stack space="space.300">
       {/* ------------------------------ Header ------------------------------ */}
-      <Inline spread="space-between" alignBlock="center" shouldWrap space="space.200">
-        <Stack space="space.050">
-          <Heading size="large">Continuity</Heading>
-          <Text color="color.text.subtle">Keep things moving when someone is away</Text>
-        </Stack>
-        <Stack space="space.050">
-          <Box xcss={xcss({ minWidth: '320px' })}>
-            <ProgressTracker items={steps} label="Handover progress" />
-          </Box>
-          <Text size="small" color="color.text.subtle" align="end">
-            v{APP_VERSION}
-          </Text>
-        </Stack>
+      {/* The product title and version live in the app shell (index.jsx). */}
+      <Inline alignInline="end">
+        <Box xcss={xcss({ minWidth: '320px' })}>
+          <ProgressTracker items={steps} label="Handover progress" />
+        </Box>
       </Inline>
 
       {/* ------------------------------- Form ------------------------------- */}
@@ -531,7 +550,7 @@ const SimulateForm = () => {
                     <HandoverPanel
                       key={result.explanation}
                       issues={result.affectedIssues}
-                      onComplete={() => setIsHandedOver(true)}
+                      onComplete={handleHandoverDone}
                     />
                   ) : (
                     <Text>Nothing to hand over.</Text>
@@ -540,6 +559,19 @@ const SimulateForm = () => {
               </TabPanel>
             </Tabs>
           </Box>
+
+          {absenceStatus === 'saved' ? (
+            <SectionMessage appearance="success" title="Absence registered">
+              <Text>
+                It now appears in the Welcome back tab, ready for the day this person returns.
+              </Text>
+            </SectionMessage>
+          ) : null}
+          {absenceStatus && absenceStatus !== 'saved' ? (
+            <SectionMessage appearance="warning" title="Handover done, absence not registered">
+              <Text>{absenceStatus}</Text>
+            </SectionMessage>
+          ) : null}
 
           <Inline>
             <Button appearance="default" onClick={resetSimulation}>

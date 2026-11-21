@@ -128,3 +128,5 @@ permissions:
     - write:page:confluence
     # Week 3: discovering a space where the page can be created.
     - read:space:confluence
+    # Registered absences for "Welcome back" (Forge Key-Value Storage).
+    - storage:app

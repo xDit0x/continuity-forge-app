@@ -1,0 +1,393 @@
+import React, { useEffect, useState } from 'react';
+import { invoke } from '@forge/bridge';
+import {
+  Box,
+  Button,
+  DynamicTable,
+  EmptyState,
+  Heading,
+  Inline,
+  Link,
+  Lozenge,
+  SectionMessage,
+  Select,
+  Spinner,
+  Stack,
+  Text,
+  User,
+  xcss,
+} from '@forge/react';
+
+/* -------------------------------------------------------------------------- */
+/*  Styles (same tokens as SimulateForm so both tabs look like one product)   */
+/* -------------------------------------------------------------------------- */
+
+const cardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  boxShadow: 'elevation.shadow.raised',
+  borderRadius: 'radius.large',
+  padding: 'space.250',
+});
+
+const flexCardStyle = (minWidth) =>
+  xcss({
+    backgroundColor: 'elevation.surface.raised',
+    boxShadow: 'elevation.shadow.raised',
+    borderRadius: 'radius.large',
+    padding: 'space.250',
+    flexGrow: 1,
+    minWidth,
+  });
+
+const kpiStyle = (borderColor) =>
+  xcss({
+    backgroundColor: 'elevation.surface.raised',
+    boxShadow: 'elevation.shadow.raised',
+    borderRadius: 'radius.large',
+    padding: 'space.200',
+    flexGrow: 1,
+    minWidth: '180px',
+    borderTopStyle: 'solid',
+    borderTopWidth: 'border.width.selected',
+    borderTopColor: borderColor,
+  });
+
+
+/* -------------------------------------------------------------------------- */
+/*  Helpers                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/** "2026-11-23" -> "23/11/2026". The contract always sends ISO dates. */
+const formatDate = (iso) => {
+  if (!iso) {
+    return 'No date';
+  }
+  const [year, month, day] = iso.split('-');
+  return `${day}/${month}/${year}`;
+};
+
+const isOverdue = (iso) => Boolean(iso) && Date.parse(iso) < Date.now();
+
+/** Today as "YYYY-MM-DD", comparable with the ISO dates of the contract. */
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Day after an ISO date, i.e. the first day back at work. */
+const dayAfter = (iso) => {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Where the person is right now, relative to a registered absence.
+ *
+ * @param {import('../../types/contracts').AbsenceRecord} absence
+ */
+const absenceStatus = (absence) => {
+  const today = todayIso();
+  if (today < absence.from) {
+    return { label: `leaves ${formatDate(absence.from)}`, appearance: 'default' };
+  }
+  if (today <= absence.to) {
+    return { label: `away until ${formatDate(absence.to)}`, appearance: 'moved' };
+  }
+  return { label: `back since ${formatDate(dayAfter(absence.to))}`, appearance: 'success' };
+};
+
+/** Stable id of an absence (same person + start date = same absence). */
+const absenceId = (absence) => `${absence.assignee}:${absence.from}`;
+
+const issueLink = (key) => <Link href={`/browse/${key}`}>{key}</Link>;
+
+const WAITING_HEAD = {
+  cells: ['Issue', 'Summary', 'Status', 'Due date'].map((label) => ({
+    key: label.toLowerCase(),
+    content: label,
+  })),
+};
+
+/** @param {import('../../types/contracts').AffectedIssue[]} issues */
+const waitingRows = (issues) =>
+  issues.map((issue) => ({
+    key: issue.key,
+    cells: [
+      { key: 'key', content: issueLink(issue.key) },
+      { key: 'summary', content: issue.summary },
+      { key: 'status', content: <Lozenge>{issue.status}</Lozenge> },
+      {
+        key: 'dueDate',
+        content: isOverdue(issue.dueDate) ? (
+          <Lozenge appearance="removed">{formatDate(issue.dueDate)}</Lozenge>
+        ) : (
+          formatDate(issue.dueDate)
+        ),
+      },
+    ],
+  }));
+
+const Kpi = ({ value, label, borderColor }) => (
+  <Box xcss={kpiStyle(borderColor)}>
+    <Stack space="space.050">
+      <Heading size="xlarge">{value}</Heading>
+      <Text size="small" color="color.text.subtle">
+        {label}
+      </Text>
+    </Stack>
+  </Box>
+);
+
+/* -------------------------------------------------------------------------- */
+/*  View                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * "Welcome back" screen: what happened while someone was away.
+ *
+ * Calls the `returnSummary` resolver (ReturnSummaryRequest ->
+ * ReturnSummaryResponse, see `src/types/contracts.js`). The request has the
+ * same shape as `simulate`, so the form is the same three fields.
+ */
+const ReturnSummary = () => {
+  /** @type {[import('../../types/contracts').AbsenceRecord[], Function]} */
+  const [absences, setAbsences] = useState([]);
+  const [isListLoading, setIsListLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState('');
+
+  /** @type {[import('../../types/contracts').ReturnSummaryResponse | null, Function]} */
+  const [result, setResult] = useState(null);
+  /** Absence the summary on screen belongs to. */
+  const [summarized, setSummarized] = useState(null);
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  /** Reads the registered absences (also used by the "Refresh" button). */
+  const loadAbsences = async () => {
+    setIsListLoading(true);
+    try {
+      setAbsences(await invoke('listAbsences'));
+    } catch (err) {
+      setError(err?.message || 'Could not read the registered absences.');
+    } finally {
+      setIsListLoading(false);
+    }
+  };
+
+  // Load once when the tab is first rendered.
+  useEffect(() => {
+    loadAbsences();
+  }, []);
+
+  const options = absences.map((absence) => ({
+    label: `${absence.assigneeName} · ${formatDate(absence.from)} → ${formatDate(absence.to)} · ${
+      absenceStatus(absence).label
+    }`,
+    value: absenceId(absence),
+  }));
+  const selected = absences.find((absence) => absenceId(absence) === selectedId) ?? null;
+
+  const handleSummary = async () => {
+    if (!selected) {
+      setError('Pick who is coming back.');
+      return;
+    }
+
+    setError('');
+    setResult(null);
+    setIsLoading(true);
+
+    try {
+      // Same payload as before; the dates now come from the registered absence.
+      const response = await invoke('returnSummary', {
+        assignee: selected.assignee,
+        from: selected.from,
+        to: selected.to,
+      });
+      // Absence first: the results read it as soon as `result` is set.
+      setSummarized(selected);
+      setResult(response);
+    } catch (err) {
+      setError(err?.message || 'Could not build the summary.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const reset = () => {
+    setResult(null);
+    setSummarized(null);
+    setSelectedId('');
+    setError('');
+  };
+
+  const overdueCount = result
+    ? result.openIssues.filter((issue) => isOverdue(issue.dueDate)).length
+    : 0;
+
+  return (
+    <Stack space="space.300">
+      {/* ------------------------------ Picker ------------------------------ */}
+      <Box xcss={cardStyle}>
+        <Stack space="space.150">
+          <Inline space="space.200" alignBlock="end" shouldWrap>
+            <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
+              <Stack space="space.050">
+                <Text weight="bold" size="small">
+                  Who is coming back?
+                </Text>
+                <Select
+                  inputId="returning-absence"
+                  placeholder={
+                    isListLoading ? 'Loading absences…' : 'Pick a registered absence'
+                  }
+                  options={options}
+                  value={options.find((option) => option.value === selectedId) ?? null}
+                  isLoading={isListLoading}
+                  isDisabled={isListLoading || absences.length === 0}
+                  onChange={(option) => {
+                    setSelectedId(option?.value ?? '');
+                    setResult(null);
+                  }}
+                />
+              </Stack>
+            </Box>
+            <Button appearance="primary" onClick={handleSummary} isDisabled={isLoading || !selected}>
+              {isLoading ? 'Catching up…' : 'Catch me up'}
+            </Button>
+            <Button appearance="subtle" onClick={loadAbsences} isDisabled={isListLoading}>
+              Refresh
+            </Button>
+          </Inline>
+          <Text size="small" color="color.text.subtle">
+            Absences are registered automatically when a handover is confirmed in Plan an absence.
+          </Text>
+        </Stack>
+      </Box>
+
+      {error ? (
+        <SectionMessage appearance="error" title="Could not build the summary">
+          <Text>{error}</Text>
+        </SectionMessage>
+      ) : null}
+
+      {isLoading ? (
+        <Inline alignInline="center">
+          <Spinner size="large" label="Reading what happened" />
+        </Inline>
+      ) : null}
+
+      {!result && !isLoading && !isListLoading ? (
+        <Box xcss={cardStyle}>
+          {absences.length === 0 ? (
+            <EmptyState
+              header="No absences registered yet"
+              description="Plan an absence and confirm its handover in the first tab. It will appear here, ready for the day that person comes back."
+              width="wide"
+            />
+          ) : (
+            <EmptyState
+              header="Welcome back!"
+              description="Pick who is coming back. You will get a short AI summary, what is waiting for them and what the team finished while they were out."
+              width="wide"
+            />
+          )}
+        </Box>
+      ) : null}
+
+      {/* ----------------------------- Results ----------------------------- */}
+      {result ? (
+        <Stack space="space.300">
+          <SectionMessage
+            appearance="information"
+            title={`Welcome back, ${summarized.assigneeName}! Here is what you missed`}
+          >
+            <Stack space="space.100">
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Lozenge appearance="new">Continuity AI summary</Lozenge>
+                <User accountId={summarized.assignee} />
+                <Lozenge appearance={absenceStatus(summarized).appearance}>
+                  {absenceStatus(summarized).label}
+                </Lozenge>
+              </Inline>
+              <Text>{result.explanation}</Text>
+              {summarized.handoverPageUrl ? (
+                <Box>
+                  <Link href={summarized.handoverPageUrl} openNewTab>
+                    Open the handover page in Confluence
+                  </Link>
+                </Box>
+              ) : null}
+            </Stack>
+          </SectionMessage>
+
+          <Inline space="space.200" shouldWrap>
+            <Kpi
+              value={`${result.absentDays} days`}
+              label={`Away ${formatDate(summarized.from)} – ${formatDate(summarized.to)}`}
+              borderColor="color.border.bold"
+            />
+            <Kpi
+              value={String(result.openIssues.length)}
+              label={overdueCount > 0 ? `Waiting for you (${overdueCount} overdue)` : 'Waiting for you'}
+              borderColor={overdueCount > 0 ? 'color.border.danger' : 'color.border.brand'}
+            />
+            <Kpi
+              value={String(result.completedWhileAway.length)}
+              label="Done while you were away"
+              borderColor="color.border.success"
+            />
+          </Inline>
+
+          <Inline space="space.200" shouldWrap alignBlock="start">
+            <Box xcss={flexCardStyle('420px')}>
+              <Stack space="space.150">
+                <Heading size="small">Waiting for you</Heading>
+                {result.openIssues.length === 0 ? (
+                  <Text color="color.text.subtle">Nothing open is assigned to you. Enjoy!</Text>
+                ) : (
+                  <DynamicTable
+                    head={WAITING_HEAD}
+                    rows={waitingRows(result.openIssues)}
+                    rowsPerPage={8}
+                    isFixedSize
+                  />
+                )}
+              </Stack>
+            </Box>
+
+            <Box xcss={flexCardStyle('300px')}>
+              <Stack space="space.150">
+                <Heading size="small">Done while you were away</Heading>
+                {result.completedWhileAway.length === 0 ? (
+                  <Text color="color.text.subtle">
+                    None of your issues were closed during the absence.
+                  </Text>
+                ) : (
+                  result.completedWhileAway.slice(0, 10).map((issue) => (
+                    <Inline key={issue.key} space="space.100" alignBlock="center">
+                      <Lozenge appearance="success">Done</Lozenge>
+                      {issueLink(issue.key)}
+                      <Text maxLines={1}>{issue.summary}</Text>
+                    </Inline>
+                  ))
+                )}
+                {result.completedWhileAway.length > 10 ? (
+                  <Text size="small" color="color.text.subtle">
+                    {`…and ${result.completedWhileAway.length - 10} more.`}
+                  </Text>
+                ) : null}
+              </Stack>
+            </Box>
+          </Inline>
+
+          <Inline>
+            <Button appearance="default" onClick={reset}>
+              Check another absence
+            </Button>
+          </Inline>
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+};
+
+export default ReturnSummary;

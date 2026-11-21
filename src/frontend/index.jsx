@@ -1,12 +1,56 @@
 import React from 'react';
-import ForgeReconciler from '@forge/react';
+import ForgeReconciler, {
+  Heading,
+  Inline,
+  Stack,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  Text,
+  Box,
+  xcss,
+} from '@forge/react';
 import SimulateForm from './views/SimulateForm';
+import ReturnSummary from './views/ReturnSummary';
+import { APP_VERSION } from './version';
 
-const App = () => {
-  return (
-    <SimulateForm />
-  );
-};
+/**
+ * App shell: product header + one tab per flow.
+ *
+ * Tab panels stay mounted when switching (Tabs default), so a simulation in
+ * progress is not lost when the user peeks at "Welcome back".
+ */
+const App = () => (
+  <Stack space="space.300">
+    <Inline spread="space-between" alignBlock="end" shouldWrap space="space.200">
+      <Stack space="space.050">
+        <Heading size="large">Continuity</Heading>
+        <Text color="color.text.subtle">Keep things moving when someone is away</Text>
+      </Stack>
+      <Text size="small" color="color.text.subtle">
+        v{APP_VERSION}
+      </Text>
+    </Inline>
+
+    <Tabs id="continuity-main">
+      <TabList>
+        <Tab>Plan an absence</Tab>
+        <Tab>Welcome back</Tab>
+      </TabList>
+      <TabPanel>
+        <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
+          <SimulateForm />
+        </Box>
+      </TabPanel>
+      <TabPanel>
+        <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
+          <ReturnSummary />
+        </Box>
+      </TabPanel>
+    </Tabs>
+  </Stack>
+);
 
 ForgeReconciler.render(
   <React.StrictMode>
