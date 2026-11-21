@@ -97,7 +97,7 @@ const countDays = (from, to) =>
 /** "2026-11-23" -> "23/11/2026" (the contract always sends ISO dates). */
 const toSpanishDate = (iso) => {
   if (!iso) {
-    return 'Sin fecha';
+    return 'No date';
   }
   const [year, month, day] = iso.split('-');
   return `${day}/${month}/${year}`;
@@ -294,7 +294,7 @@ const SimulateForm = () => {
         </Stack>
         <Stack space="space.050">
           <Box xcss={xcss({ minWidth: '320px' })}>
-            <ProgressTracker items={steps} label="Progreso del traspaso" />
+            <ProgressTracker items={steps} label="Handover progress" />
           </Box>
           <Text size="small" color="color.text.subtle" align="end">
             v{APP_VERSION}
@@ -479,7 +479,7 @@ const SimulateForm = () => {
           <Box xcss={cardStyle}>
             <Tabs id="continuity-results">
               <TabList>
-                <Tab>{`Issues afectadas (${result.affectedIssues.length})`}</Tab>
+                <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
                 <Tab>Handover</Tab>
               </TabList>

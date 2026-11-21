@@ -293,7 +293,7 @@ export const generateHandoverNotes = async (issues) => {
           content: [
             {
               type: 'text',
-              text: `Issues a traspasar:\n${facts}`,
+              text: `Issues to hand over:\n${facts}`,
             },
           ],
         },
