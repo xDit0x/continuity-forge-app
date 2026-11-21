@@ -80,20 +80,20 @@ export const buildTemplateExplanation = ({
   blockedIssues,
   riskLevel,
 }) => {
-  const absence = `Ausencia de ${days} día(s), del ${from} al ${to}.`;
+  const absence = `Absence of ${days} day(s), from ${from} to ${to}.`;
 
   if (affectedIssues.length === 0) {
-    return `${absence} No hay issues abiertos asignados: riesgo ${riskLevel}.`;
+    return `${absence} No open issues assigned: risk ${riskLevel}.`;
   }
 
   const blocked =
     blockedIssues.length === 0
-      ? 'sin dependencias cross-team bloqueadas'
-      : `con ${blockedIssues.length} issue(s) bloqueado(s) en otros equipos`;
+      ? 'no cross-team dependencies blocked'
+      : `with ${blockedIssues.length} issue(s) blocked in other teams`
 
   return (
-    `${absence} Quedan ${affectedIssues.length} issue(s) abiertos sin responsable, ` +
-    `${blocked}. Riesgo estimado: ${riskLevel}.`
+    `${absence} ${affectedIssues.length} issue(s) left without an owner, ` +
+    `${blocked}. Estimated risk: ${riskLevel}.`
   );
 };
 
@@ -113,13 +113,13 @@ const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLeve
   const teams = [...new Set(blockedIssues.map((issue) => issue.team))].slice(0, 5);
 
   const facts = [
-    `Días de ausencia: ${days} (del ${from} al ${to}).`,
-    `Issues abiertos sin responsable: ${affectedIssues.length}.`,
-    affectedKeys.length ? `Claves afectadas: ${affectedKeys.join(', ')}.` : '',
-    `Issues bloqueados en otros equipos: ${blockedIssues.length}.`,
-    blockedKeys.length ? `Claves bloqueadas: ${blockedKeys.join(', ')}.` : '',
-    teams.length ? `Equipos afectados: ${teams.join(', ')}.` : '',
-    `Nivel de riesgo calculado: ${riskLevel}.`,
+    `Days of absence: ${days} (from ${from} to ${to}).`,
+    `Open issues without owner: ${affectedIssues.length}.`,
+    affectedKeys.length ? `Affected keys: ${affectedKeys.join(', ')}.` : '',
+    `Issues blocked in other teams: ${blockedIssues.length}.`,
+    blockedKeys.length ? `Blocked keys: ${blockedKeys.join(', ')}.` : '',
+    teams.length ? `Affected teams: ${teams.join(', ')}.` : '',
+    `Calculated risk level: ${riskLevel}.`,
   ].filter(Boolean);
 
   return [
@@ -129,11 +129,11 @@ const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLeve
         {
           type: 'text',
           text:
-            'Eres un jefe de proyecto muy conciso. Respondes en español con ' +
-            'exactamente 2 frases y máximo 45 palabras: la primera resume el impacto, ' +
-            'la segunda dice la acción más urgente. Sin markdown, sin listas, sin ' +
-            'introducciones, sin inventar fechas límite y sin inventar datos que no ' +
-            'aparezcan en el mensaje.',
+            'You are a very concise project manager. You respond in English with ' +
+            'exactly 2 sentences and at most 45 words: the first summarizes the impact, ' +
+            'the second states the most urgent action. No markdown, no lists, no ' +
+            'introductions, no inventing deadlines and no inventing data not present ' +
+            'in the message.',
         },
       ],
     },
@@ -142,7 +142,7 @@ const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLeve
       content: [
         {
           type: 'text',
-          text: `Datos de la simulación:\n${facts.join('\n')}`,
+          text: `Simulation data:\n${facts.join('\n')}`,
         },
       ],
     },
@@ -210,8 +210,8 @@ export const generateExplanation = async (params) => {
  * @returns {string} One-line context note.
  */
 const templateNote = (issue) => {
-  const due = issue.dueDate ? `, vence el ${issue.dueDate}` : ', sin fecha límite';
-  return `${issue.summary} (estado: ${issue.status}${due}).`;
+  const due = issue.dueDate ? `, due ${issue.dueDate}` : ', no due date';
+  return `${issue.summary} (status: ${issue.status}${due}).`;
 };
 
 /**
@@ -262,8 +262,8 @@ export const generateHandoverNotes = async (issues) => {
       .slice(0, 20)
       .map(
         (issue) =>
-          `${issue.key} | ${issue.summary} | estado: ${issue.status} | vence: ${
-            issue.dueDate || 'sin fecha'
+          `${issue.key} | ${issue.summary} | status: ${issue.status} | due: ${
+            issue.dueDate || 'no date'
           }`
       )
       .join('\n');
@@ -280,11 +280,11 @@ export const generateHandoverNotes = async (issues) => {
             {
               type: 'text',
               text:
-                'Eres un jefe de proyecto que prepara un traspaso. Para cada issue ' +
-                'escribes UNA frase en español, máximo 15 palabras, con el contexto ' +
-                'que necesita quien lo recoja y el siguiente paso. ' +
-                'Responde SOLO con un array JSON válido, sin markdown, con la forma ' +
-                '[{"key":"ABC-1","note":"..."}]. No inventes datos.',
+                'You are a project manager preparing a handover. For each issue you ' +
+                'write ONE sentence in English, at most 15 words, with the context ' +
+                'the receiver needs and the next step. ' +
+                'Respond ONLY with a valid JSON array, no markdown, in the form ' +
+                '[{"key":"ABC-1","note":"..."}]. Do not invent data.',
             },
           ],
         },
@@ -327,19 +327,19 @@ export const generateHandoverNotes = async (issues) => {
  */
 const buildReturnTemplate = ({ absentDays, openIssues, completedWhileAway }) => {
   if (openIssues.length === 0 && completedWhileAway.length === 0) {
-    return `Volviste tras ${absentDays} día(s): no tienes issues abiertos ni se cerró nada asignado a ti.`;
+    return `You are back after ${absentDays} day(s): no open issues and nothing assigned to you was closed.`;
   }
 
   const open =
     openIssues.length === 0
-      ? 'ningún issue abierto'
-      : `${openIssues.length} issue(s) abierto(s)`;
+      ? 'no open issues'
+      : `${openIssues.length} open issue(s)`;
   const done =
     completedWhileAway.length === 0
-      ? 'nada se completó'
-      : `${completedWhileAway.length} issue(s) se completaron`;
+      ? 'nothing completed'
+      : `${completedWhileAway.length} issue(s) completed`;
 
-  return `Volviste tras ${absentDays} día(s): te esperan ${open} y ${done} mientras estabas fuera.`;
+  return `You are back after ${absentDays} day(s): ${open} waiting for you and ${done} while you were away.`;
 };
 
 /**
@@ -363,14 +363,14 @@ export const generateReturnSummary = async (params) => {
     const model = await pickModelName();
     const { absentDays, from, to, openIssues, completedWhileAway } = params;
     const facts = [
-      `Días fuera: ${absentDays} (del ${from} al ${to}).`,
-      `Issues abiertos esperando a la persona: ${openIssues.length}.`,
+      `Days away: ${absentDays} (from ${from} to ${to}).`,
+      `Open issues waiting for the person: ${openIssues.length}.`,
       openIssues.length
-        ? `Claves: ${openIssues.slice(0, 5).map((issue) => issue.key).join(', ')}.`
+        ? `Keys: ${openIssues.slice(0, 5).map((issue) => issue.key).join(', ')}.`
         : '',
-      `Issues completados durante la ausencia: ${completedWhileAway.length}.`,
+      `Issues completed during the absence: ${completedWhileAway.length}.`,
       completedWhileAway.length
-        ? `Claves cerradas: ${completedWhileAway
+        ? `Closed keys: ${completedWhileAway
             .slice(0, 5)
             .map((issue) => issue.key)
             .join(', ')}.`
@@ -388,11 +388,11 @@ export const generateReturnSummary = async (params) => {
             {
               type: 'text',
               text:
-                'Eres un jefe de proyecto dando la bienvenida a alguien que vuelve ' +
-                'de una ausencia. Respondes en español con exactamente 2 frases y ' +
-                'máximo 45 palabras: la primera resume qué encontró, la segunda dice ' +
-                'por dónde empezar. Sin markdown, sin listas, sin inventar fechas ni ' +
-                'datos que no aparezcan en el mensaje.',
+                'You are a project manager welcoming someone back from an absence. ' +
+                'You respond in English with exactly 2 sentences and at most 45 ' +
+                'words: the first summarizes what they found, the second says where ' +
+                'to start. No markdown, no lists, no inventing dates or data not ' +
+                'present in the message.',
             },
           ],
         },

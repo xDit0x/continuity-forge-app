@@ -45,7 +45,7 @@ import {
  */
 const MAX_ISSUES = 20;
 
-/** How many issues the list shows at once ("Mostrar más" adds this many). */
+/** How many issues the list shows at once ("Show more" adds this many). */
 const PAGE_SIZE = 10;
 
 const summaryCardStyle = xcss({
@@ -94,11 +94,11 @@ const HandoverPanel = ({ issues, onComplete }) => {
   /* ---------------------------- Derived data ---------------------------- */
 
   const chosen = receivers.filter((receiver) => receiver.id);
-  const nameOf = (id) => chosen.find((receiver) => receiver.id === id)?.name || 'Persona';
+  const nameOf = (id) => chosen.find((receiver) => receiver.id === id)?.name || 'Person';
 
   /** Options of every "Asignar a…" dropdown. */
   const receiverOptions = chosen.map((receiver) => ({
-    label: receiver.name || 'Persona',
+    label: receiver.name || 'Person',
     value: receiver.id,
   }));
 
@@ -106,7 +106,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
   const groups = chosen
     .map((receiver) => ({
       id: receiver.id,
-      name: receiver.name || 'Persona',
+      name: receiver.name || 'Person',
       keys: issues.map((issue) => issue.key).filter((key) => assignments[key] === receiver.id),
     }))
     .filter((group) => group.keys.length > 0);
@@ -140,7 +140,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
     const oldId = receivers.find((receiver) => receiver.slot === slot)?.id ?? '';
 
     if (newId && receivers.some((receiver) => receiver.slot !== slot && receiver.id === newId)) {
-      setError('Esa persona ya está en la lista.');
+      setError('That person is already in the list.');
       return;
     }
     setError('');
@@ -198,12 +198,12 @@ const HandoverPanel = ({ issues, onComplete }) => {
   /** First click: validate and show the distribution. Nothing is written. */
   const openConfirm = () => {
     if (groups.length === 0) {
-      setError('Asigna al menos una issue a alguien.');
+      setError('Assign at least one issue to someone.');
       return;
     }
     if (assignedCount > MAX_ISSUES) {
       setError(
-        `Has asignado ${assignedCount} issues: el máximo por traspaso es ${MAX_ISSUES}. Quita algunas y haz otro traspaso después.`
+        `You assigned ${assignedCount} issues: the maximum per handover is ${MAX_ISSUES}. Remove some and do another handover later.`
       );
       return;
     }
@@ -232,13 +232,13 @@ const HandoverPanel = ({ issues, onComplete }) => {
       onComplete?.();
     } catch (err) {
       // The resolver says which issues were already reassigned, if any.
-      setError(err?.message || 'No se pudo completar el traspaso.');
+      setError(err?.message || 'Could not complete the handover.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  /** Back to an empty panel ("Hacer otro traspaso"). */
+  /** Back to an empty panel ("Do another handover"). */
   const reset = () => {
     setReceivers([{ slot: nextSlot, id: '', name: '' }]);
     setNextSlot((slot) => slot + 1);
@@ -255,16 +255,16 @@ const HandoverPanel = ({ issues, onComplete }) => {
   if (result) {
     return (
       <Stack space="space.300">
-        <Heading size="medium">Traspaso completado</Heading>
+        <Heading size="medium">Handover completed</Heading>
         <SectionMessage
           appearance="success"
-          title={`${result.reassigned.length} issue(s) repartidas entre ${sentGroups.length} persona(s)`}
+          title={`${result.reassigned.length} issue(s) distributed among ${sentGroups.length} person(s)`}
         >
           <Stack space="space.100">
-            <Text>Se ha creado la página de traspaso con el reparto y el contexto de cada issue.</Text>
+            <Text>The handover page has been created with the distribution and context for each issue.</Text>
             <Box>
               <Link href={result.confluencePageUrl} openNewTab>
-                Abrir la página en Confluence
+                Open the page in Confluence
               </Link>
             </Box>
           </Stack>
@@ -276,7 +276,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
               <Stack space="space.100">
                 <Inline spread="space-between" alignBlock="center">
                   <User accountId={group.id} />
-                  <Lozenge appearance="success">{`${group.keys.length} tarea(s)`}</Lozenge>
+                  <Lozenge appearance="success">{`${group.keys.length} task(s)`}</Lozenge>
                 </Inline>
                 {group.keys.map((key) => {
                   const note = result.notes.find((item) => item.key === key);
@@ -293,7 +293,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
 
         <Inline>
           <Button appearance="default" onClick={reset}>
-            Hacer otro traspaso
+            Do another handover
           </Button>
         </Inline>
       </Stack>
@@ -305,36 +305,36 @@ const HandoverPanel = ({ issues, onComplete }) => {
   return (
     <Stack space="space.300">
       <Stack space="space.100">
-        <Heading size="medium">Repartir el trabajo</Heading>
+        <Heading size="medium">Distribute the work</Heading>
         <Text>
-          Elige quién recibe el trabajo y asigna cada issue a una de esas personas.
-          Se creará una página de traspaso en Confluence con el reparto.
+          Choose who receives the work and assign each issue to one of them.
+          A handover page will be created in Confluence with the distribution.
         </Text>
       </Stack>
 
       {/* Step 1: receivers. */}
       <Stack space="space.150">
-        <Heading size="small">1. ¿Quién recibe el trabajo?</Heading>
+        <Heading size="small">1. Who receives the work?</Heading>
         {receivers.map((receiver, index) => (
           <Inline key={receiver.slot} space="space.100" alignBlock="end" grow="fill">
             <Box xcss={xcss({ flexGrow: 1 })}>
               <UserPicker
                 name={`receiver-${receiver.slot}`}
-                label={`Persona ${index + 1}`}
-                placeholder="Busca por nombre o email"
+                label={`Person ${index + 1}`}
+                placeholder="Search by name or email"
                 onChange={(user) => changeReceiver(receiver.slot, user)}
               />
             </Box>
             {receivers.length > 1 ? (
               <Button appearance="subtle" onClick={() => removeReceiver(receiver.slot)}>
-                Quitar
+                Remove
               </Button>
             ) : null}
           </Inline>
         ))}
         <Inline>
           <Button appearance="default" onClick={addReceiver}>
-            + Añadir otra persona
+            + Add another person
           </Button>
         </Inline>
       </Stack>
@@ -342,11 +342,11 @@ const HandoverPanel = ({ issues, onComplete }) => {
       {/* Step 2: one dropdown per issue. */}
       <Stack space="space.100">
         <Inline spread="space-between" alignBlock="center" shouldWrap>
-          <Heading size="small">2. Asigna cada issue</Heading>
+          <Heading size="small">2. Assign each issue</Heading>
           {chosen.length > 0 ? (
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Text size="small" color="color.text.subtle">
-                Asignar las visibles sin asignar a:
+                Assign unassigned visible ones to:
               </Text>
               {chosen.map((receiver) => (
                 <Button key={receiver.id} appearance="subtle" onClick={() => assignRestTo(receiver.id)}>
@@ -358,7 +358,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
         </Inline>
 
         {chosen.length === 0 ? (
-          <HelperMessage>Primero elige al menos una persona en el paso 1.</HelperMessage>
+          <HelperMessage>First pick at least one person in step 1.</HelperMessage>
         ) : null}
 
         {issues.slice(0, visibleCount).map((issue) => {
@@ -374,7 +374,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
                 <Box xcss={selectBoxStyle}>
                   <Select
                     inputId={`assign-${issue.key}`}
-                    placeholder="Asignar a…"
+                    placeholder="Assign to…"
                     options={receiverOptions}
                     value={value}
                     isClearable
@@ -393,9 +393,9 @@ const HandoverPanel = ({ issues, onComplete }) => {
               appearance="subtle"
               onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
             >
-              {`Mostrar ${Math.min(PAGE_SIZE, issues.length - visibleCount)} más (${
+              {`Show ${Math.min(PAGE_SIZE, issues.length - visibleCount)} more (${
                 issues.length - visibleCount
-              } restantes)`}
+              } remaining)`}
             </Button>
           </Inline>
         ) : null}
@@ -404,13 +404,13 @@ const HandoverPanel = ({ issues, onComplete }) => {
       {/* Step 3: live summary per receiver. */}
       <Stack space="space.150">
         <Inline space="space.100" alignBlock="center">
-          <Heading size="small">3. Resumen</Heading>
+          <Heading size="small">3. Summary</Heading>
           <Lozenge appearance={assignedCount > MAX_ISSUES ? 'removed' : 'default'}>
-            {`${assignedCount} / ${MAX_ISSUES} asignadas`}
+            {`${assignedCount} / ${MAX_ISSUES} assigned`}
           </Lozenge>
         </Inline>
         {groups.length === 0 ? (
-          <Text color="color.text.subtle">Todavía no has asignado ninguna issue.</Text>
+          <Text color="color.text.subtle">You have not assigned any issue yet.</Text>
         ) : (
           <Inline space="space.200" shouldWrap>
             {groups.map((group) => (
@@ -419,7 +419,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
                   <Inline spread="space-between" alignBlock="center">
                     <User accountId={group.id} />
                     <Lozenge appearance="inprogress">
-                      {`${group.keys.length} tarea(s)`}
+                      {`${group.keys.length} task(s)`}
                     </Lozenge>
                   </Inline>
                   <Text size="small">{group.keys.join(', ')}</Text>
@@ -432,14 +432,14 @@ const HandoverPanel = ({ issues, onComplete }) => {
 
       <Inline>
         <Button appearance="primary" onClick={openConfirm} isDisabled={isLoading}>
-          {isLoading ? 'Traspasando…' : 'Confirmar reparto'}
+          {isLoading ? 'Handing over…' : 'Confirm handover'}
         </Button>
       </Inline>
 
-      {isLoading ? <Spinner size="medium" label="Traspasando" /> : null}
+      {isLoading ? <Spinner size="medium" label="Handing over" /> : null}
 
       {error ? (
-        <SectionMessage appearance="error" title="No se pudo traspasar">
+        <SectionMessage appearance="error" title="Could not hand over">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
@@ -449,12 +449,12 @@ const HandoverPanel = ({ issues, onComplete }) => {
         {isConfirmOpen ? (
           <Modal onClose={() => setIsConfirmOpen(false)}>
             <ModalHeader>
-              <ModalTitle appearance="warning">¿Confirmar el reparto?</ModalTitle>
+              <ModalTitle appearance="warning">Confirm the handover?</ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
                 <Text>
-                  {`Vas a reasignar ${assignedCount} issue(s) entre ${groups.length} persona(s) y a crear una página de traspaso en Confluence.`}
+                  {`You are about to reassign ${assignedCount} issue(s) among ${groups.length} person(s) and create a handover page in Confluence.`}
                 </Text>
                 {groups.map((group) => (
                   <Stack key={group.id} space="space.025">
@@ -466,10 +466,10 @@ const HandoverPanel = ({ issues, onComplete }) => {
             </ModalBody>
             <ModalFooter>
               <Button appearance="subtle" onClick={() => setIsConfirmOpen(false)}>
-                Cancelar
+                Cancel
               </Button>
               <Button appearance="primary" onClick={handleConfirm}>
-                Sí, repartir
+                Yes, hand over
               </Button>
             </ModalFooter>
           </Modal>

@@ -41,7 +41,7 @@ export const returnSummary = async (req) => {
   if (impactResult.status === 'rejected') {
     console.error('[returnSummary] issue lookup failed:', impactResult.reason?.message);
     throw new Error(
-      'No se pudo leer Jira. Comprueba que la app está instalada y que tienes permisos en el proyecto.'
+      'Could not read Jira. Check that the app is installed and that you have permissions on the project.'
     );
   }
 

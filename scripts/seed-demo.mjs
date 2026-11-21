@@ -103,7 +103,7 @@ const resolveAssignee = async (value) => {
 
   if (!user) {
     throw new Error(
-      `No he encontrado a "${value}". Comprueba el email o pásame su accountId.`
+      `Could not find "${value}". Check the email or pass the accountId.`
     );
   }
 

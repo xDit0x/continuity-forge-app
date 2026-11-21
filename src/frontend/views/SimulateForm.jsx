@@ -229,7 +229,7 @@ const SimulateForm = () => {
 
   const handleSimulate = async () => {
     if (!assignee || !from || !to) {
-      setError('Selecciona una persona y las dos fechas.');
+      setError('Select a person and both dates.');
       return;
     }
 
@@ -245,7 +245,7 @@ const SimulateForm = () => {
       setSimulatedRange({ from, to });
       setResult(response);
     } catch (err) {
-      setError(err?.message || 'No se pudo completar la simulación.');
+      setError(err?.message || 'Could not complete the simulation.');
     } finally {
       setIsLoading(false);
     }
@@ -255,19 +255,19 @@ const SimulateForm = () => {
   const steps = [
     {
       id: 'simulate',
-      label: 'Simular',
+      label: 'Simulate',
       percentageComplete: result ? 100 : 0,
       status: result ? 'visited' : 'current',
     },
     {
       id: 'impact',
-      label: 'Impacto',
+      label: 'Impact',
       percentageComplete: isHandedOver ? 100 : 0,
       status: !result ? 'unvisited' : isHandedOver ? 'visited' : 'current',
     },
     {
       id: 'handover',
-      label: 'Traspaso',
+      label: 'Handover',
       percentageComplete: 0,
       status: isHandedOver ? 'current' : 'unvisited',
     },
@@ -290,7 +290,7 @@ const SimulateForm = () => {
       <Inline spread="space-between" alignBlock="center" shouldWrap space="space.200">
         <Stack space="space.050">
           <Heading size="large">Continuity</Heading>
-          <Text color="color.text.subtle">Que nada se pare cuando alguien se va</Text>
+          <Text color="color.text.subtle">Keep things moving when someone is away</Text>
         </Stack>
         <Stack space="space.050">
           <Box xcss={xcss({ minWidth: '320px' })}>
@@ -309,7 +309,7 @@ const SimulateForm = () => {
             <UserPicker
               key={`assignee-${formKey}`}
               name="assignee"
-              label="Persona ausente"
+              label="Absent person"
               placeholder="Busca por nombre o email"
               isRequired
               onChange={(user) => setAssignee(user?.id ?? '')}
@@ -319,14 +319,14 @@ const SimulateForm = () => {
           <Box xcss={fieldStyle('160px', 1)}>
             <Stack space="space.050">
               <Label labelFor="absence-from">
-                Desde
+                From
                 <RequiredAsterisk />
               </Label>
               <DatePicker
                 id="absence-from"
                 name="from"
                 value={from}
-                placeholder="Primer día"
+                placeholder="First day"
                 dateFormat="DD/MM/YYYY"
                 locale="es-ES"
                 onChange={(value) => setFrom(value)}
@@ -337,14 +337,14 @@ const SimulateForm = () => {
           <Box xcss={fieldStyle('160px', 1)}>
             <Stack space="space.050">
               <Label labelFor="absence-to">
-                Hasta
+                To
                 <RequiredAsterisk />
               </Label>
               <DatePicker
                 id="absence-to"
                 name="to"
                 value={to}
-                placeholder="Último día"
+                placeholder="Last day"
                 dateFormat="DD/MM/YYYY"
                 locale="es-ES"
                 minDate={from || undefined}
@@ -354,13 +354,13 @@ const SimulateForm = () => {
           </Box>
 
           <Button appearance="primary" onClick={handleSimulate} isDisabled={isLoading}>
-            {isLoading ? 'Simulando…' : 'Simular ausencia'}
+            {isLoading ? 'Simulating…' : 'Simulate absence'}
           </Button>
         </Inline>
       </Box>
 
       {error ? (
-        <SectionMessage appearance="error" title="No se pudo simular">
+        <SectionMessage appearance="error" title="Could not simulate">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
@@ -375,8 +375,8 @@ const SimulateForm = () => {
       {!result && !isLoading ? (
         <Box xcss={cardStyle}>
           <EmptyState
-            header="¿Qué pasa si alguien se va?"
-            description="Elige a una persona y las fechas de su ausencia. Continuity te dirá qué trabajo se queda sin responsable, qué equipos se bloquean y te ayudará a traspasarlo en un clic."
+            header="What happens if someone is away?"
+            description="Pick a person and the dates of their absence. Continuity will tell you which work is left without an owner, which teams get blocked, and help you hand it over in one click."
             width="wide"
           />
         </Box>
@@ -392,7 +392,7 @@ const SimulateForm = () => {
           >
             <Stack space="space.100">
               <Inline>
-                <Lozenge appearance="new">Análisis Continuity AI</Lozenge>
+                <Lozenge appearance="new">Continuity AI analysis</Lozenge>
               </Inline>
               <Text>{result.explanation}</Text>
             </Stack>
@@ -402,21 +402,21 @@ const SimulateForm = () => {
           <Inline space="space.200" shouldWrap>
             <Kpi
               value={String(result.affectedIssues.length)}
-              label="Issues sin responsable"
+              label="Issues without owner"
               borderColor={RISK_BORDER[result.riskLevel] ?? 'color.border.bold'}
             />
             <Kpi
               value={String(result.blockedIssues.length)}
-              label="Bloqueos cross-team"
+              label="Cross-team blocks"
               borderColor="color.border.warning"
             />
             <Kpi
               value={String(teams.length)}
-              label="Equipos afectados"
+              label="Affected teams"
               borderColor="color.border.brand"
             />
             <Kpi
-              value={`${countDays(range.from, range.to)} días`}
+              value={`${countDays(range.from, range.to)} days`}
               label={`${toSpanishDate(range.from)} – ${toSpanishDate(range.to)}`}
               borderColor="color.border.bold"
             />
@@ -426,7 +426,7 @@ const SimulateForm = () => {
           <Inline space="space.200" shouldWrap>
             <Box xcss={flexCardStyle('320px')}>
               <Stack space="space.150">
-                <Heading size="small">Bloqueos por equipo</Heading>
+                <Heading size="small">Blocks by team</Heading>
                 {chartData.length > 0 ? (
                   // One bar per team, scaled to the most blocked team (= 100%).
                   chartData.map((item) => (
@@ -447,7 +447,7 @@ const SimulateForm = () => {
                   ))
                 ) : (
                   <Text color="color.text.subtle">
-                    Esta ausencia no bloquea trabajo de otros equipos.
+                    This absence does not block other teams' work.
                   </Text>
                 )}
               </Stack>
@@ -455,7 +455,7 @@ const SimulateForm = () => {
 
             <Box xcss={flexCardStyle('380px')}>
               <Stack space="space.150">
-                <Heading size="small">Lo más urgente</Heading>
+                <Heading size="small">Most urgent</Heading>
                 {urgent.length > 0 ? (
                   urgent.map((issue) => (
                     <Inline key={issue.key} space="space.150" alignBlock="center" spread="space-between">
@@ -469,7 +469,7 @@ const SimulateForm = () => {
                     </Inline>
                   ))
                 ) : (
-                  <Text color="color.text.subtle">No hay issues abiertas que traspasar.</Text>
+                  <Text color="color.text.subtle">No open issues to hand over.</Text>
                 )}
               </Stack>
             </Box>
@@ -487,7 +487,7 @@ const SimulateForm = () => {
               <TabPanel>
                 <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
                   {result.affectedIssues.length === 0 ? (
-                    <Text>Esta persona no tiene issues abiertas asignadas.</Text>
+                    <Text>This person has no open issues assigned.</Text>
                   ) : (
                     <DynamicTable
                       head={AFFECTED_HEAD}
@@ -502,7 +502,7 @@ const SimulateForm = () => {
               <TabPanel>
                 <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
                   {teams.length === 0 ? (
-                    <Text>No hay dependencias cross-team bloqueadas.</Text>
+                    <Text>No cross-team dependencies blocked.</Text>
                   ) : (
                     <Stack space="space.300">
                       {teams.map((group) => (
@@ -534,7 +534,7 @@ const SimulateForm = () => {
                       onComplete={() => setIsHandedOver(true)}
                     />
                   ) : (
-                    <Text>No hay nada que traspasar.</Text>
+                    <Text>Nothing to hand over.</Text>
                   )}
                 </Box>
               </TabPanel>
@@ -543,7 +543,7 @@ const SimulateForm = () => {
 
           <Inline>
             <Button appearance="default" onClick={resetSimulation}>
-              Simular otra ausencia
+              Simulate another absence
             </Button>
           </Inline>
         </Stack>

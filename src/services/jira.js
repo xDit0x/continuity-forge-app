@@ -409,7 +409,7 @@ export const resolveUserAccountId = async (query) => {
     .join(', ');
 
   throw new Error(
-    `"${value}" coincide con varias personas: ${candidates}. Repite la petición usando el email exacto.`
+    `"${value}" matches several people: ${candidates}. Repeat the request using the exact email.`
   );
 };
 

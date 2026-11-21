@@ -60,7 +60,7 @@ export const simulateAbsence = async (req) => {
   } catch (err) {
     console.error('[simulate] Jira lookup failed:', err?.message);
     throw new Error(
-      'No se pudo leer Jira. Comprueba que la app está instalada y que tienes permisos en el proyecto.'
+      'Could not read Jira. Check that the app is installed and that you have permissions on the project.'
     );
   }
 

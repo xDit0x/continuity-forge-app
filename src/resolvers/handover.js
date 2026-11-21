@@ -47,27 +47,27 @@ const REASSIGN_CONCURRENCY = 5;
  */
 const validateAssignments = (assignments) => {
   if (assignments.length === 0) {
-    return 'Selecciona al menos un issue para traspasar.';
+    return 'Select at least one issue to hand over.';
   }
   if (assignments.length > MAX_ISSUES_PER_HANDOVER) {
-    return `Un traspaso admite como máximo ${MAX_ISSUES_PER_HANDOVER} issues.`;
+    return `A handover accepts at most ${MAX_ISSUES_PER_HANDOVER} issues.`;
   }
   if (
     assignments.some(
       (item) => typeof item.key !== 'string' || !ISSUE_KEY_PATTERN.test(item.key)
     )
   ) {
-    return 'Hay una clave de issue con un formato inválido.';
+    return 'An issue key has an invalid format.';
   }
   if (
     assignments.some((item) => !item.assignee || typeof item.assignee !== 'string')
   ) {
-    return 'Cada issue necesita una persona que lo reciba.';
+    return 'Each issue needs a person to receive it.';
   }
 
   const keys = assignments.map((item) => item.key);
   if (new Set(keys).size !== keys.length) {
-    return 'Hay issues repetidos en el traspaso.';
+    return 'There are duplicate issues in the handover.';
   }
 
   return null;
@@ -95,7 +95,7 @@ const normalizeAssignments = (payload) => {
   // Week 3 shape: the whole batch goes to one person.
   const { issueKeys, assignee } = payload;
   if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
-    return { assignments: [], error: 'Selecciona al menos un issue para traspasar.' };
+    return { assignments: [], error: 'Select at least one issue to hand over.' };
   }
 
   const assignments = issueKeys.map((key) => ({ key, assignee }));
@@ -114,7 +114,7 @@ const buildTitle = () => {
   const now = new Date();
   const date = now.toISOString().slice(0, 10);
   const time = now.toISOString().slice(11, 16);
-  return `Traspaso de trabajo — ${date} ${time}`;
+  return `Work handover — ${date} ${time}`;
 };
 
 /**
@@ -146,9 +146,9 @@ const reassignAll = async (assignments) => {
 
     const failure = results.find((result) => result.status === 'rejected');
     if (failure) {
-      const done = reassigned.map((item) => item.key).join(', ') || 'ninguno';
+      const done = reassigned.map((item) => item.key).join(', ') || 'none';
       throw new Error(
-        `${failure.reason?.message ?? 'Error al reasignar.'} Ya se habían reasignado: ${done}. Revisa permisos y vuelve a intentarlo.`
+        `${failure.reason?.message ?? 'Error reassigning.'} Already reassigned: ${done}. Check permissions and try again.`
       );
     }
   }
@@ -187,14 +187,14 @@ export const handover = async (req) => {
   } catch (err) {
     console.error('[handover] issue lookup failed:', err?.message);
     throw new Error(
-      'No se pudieron leer los issues seleccionados. Comprueba que siguen existiendo y que tienes acceso.'
+      'Could not read the selected issues. Check that they still exist and that you have access.'
     );
   }
 
   if (issues.length !== uniqueKeys.length) {
     const found = new Set(issues.map((issue) => issue.key));
     const missing = uniqueKeys.filter((key) => !found.has(key));
-    throw new Error(`Estos issues ya no están disponibles: ${missing.join(', ')}.`);
+    throw new Error(`These issues are no longer available: ${missing.join(', ')}.`);
   }
 
   // Notes (one LLM call) and owner names are independent of the writes, so they
@@ -227,7 +227,7 @@ export const handover = async (req) => {
   } catch (err) {
     console.error('[handover] Confluence page failed:', err?.message);
     throw new Error(
-      `${err.message} Los issues ya se reasignaron a ${groups
+      `${err.message} The issues were already reassigned to ${groups
         .map((group) => group.name)
         .join(', ')}.`
     );
