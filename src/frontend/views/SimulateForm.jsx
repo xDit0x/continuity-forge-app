@@ -26,6 +26,7 @@ import {
   xcss,
 } from '@forge/react';
 import HandoverPanel from './HandoverPanel';
+import { APP_VERSION } from '../version';
 
 /* -------------------------------------------------------------------------- */
 /*  Styles                                                                    */
@@ -291,9 +292,14 @@ const SimulateForm = () => {
           <Heading size="large">Continuity</Heading>
           <Text color="color.text.subtle">Que nada se pare cuando alguien se va</Text>
         </Stack>
-        <Box xcss={xcss({ minWidth: '320px' })}>
-          <ProgressTracker items={steps} label="Progreso del traspaso" />
-        </Box>
+        <Stack space="space.050">
+          <Box xcss={xcss({ minWidth: '320px' })}>
+            <ProgressTracker items={steps} label="Progreso del traspaso" />
+          </Box>
+          <Text size="small" color="color.text.subtle" align="end">
+            v{APP_VERSION}
+          </Text>
+        </Stack>
       </Inline>
 
       {/* ------------------------------- Form ------------------------------- */}
