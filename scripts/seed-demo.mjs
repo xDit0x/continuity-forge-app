@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createInterface } from 'node:readline/promises';
+
 /**
  * Seed de datos para la demo de Continuity.
  *
@@ -14,6 +16,12 @@
  *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs --list
  *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT
  *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT --assignee=maria@empresa.com
+ *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT --clean
+ *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT --clean-only
+ *
+ * `--clean` borra los issues que empiezan por "[DEMO]" en ese proyecto y luego
+ * siembra de nuevo. `--clean-only` solo borra. En ambos casos pide confirmación
+ * y lista lo que va a borrar; `--yes` evita la pregunta (CI, scripts).
  *
  * Sin `--assignee`, los issues se asignan a ti (el dueño del token).
  * Crea un token en https://id.atlassian.com/manage-profile/security/api-tokens
@@ -227,6 +235,140 @@ const closeIssue = async (issueKey) => {
 };
 
 /**
+ * Busca los issues que ha creado este script en un proyecto.
+ *
+ * JQL no permite "empieza por", y `summary ~ "DEMO"` es una búsqueda de texto
+ * que puede devolver de más. Por eso pedimos candidatos con JQL y filtramos en
+ * código por el prefijo exacto: borrar es irreversible, aquí no vale aproximar.
+ *
+ * @param {string} projectKey Key del proyecto.
+ * @returns {Promise<{ key: string, summary: string }[]>} Issues de demo.
+ */
+const searchDemoIssues = async (projectKey) => {
+  const found = [];
+  let nextPageToken;
+
+  do {
+    const page = await jira('/search/jql', {
+      method: 'POST',
+      body: JSON.stringify({
+        jql: `project = "${projectKey}" AND summary ~ "DEMO" ORDER BY created ASC`,
+        fields: ['summary'],
+        maxResults: 100,
+        ...(nextPageToken ? { nextPageToken } : {}),
+      }),
+    });
+
+    for (const issue of page.issues ?? []) {
+      const summary = String(issue.fields?.summary ?? '');
+      if (summary.startsWith(PREFIX)) {
+        found.push({ key: issue.key, summary });
+      }
+    }
+
+    nextPageToken = page.nextPageToken;
+  } while (nextPageToken);
+
+  return found;
+};
+
+/**
+ * Pregunta por consola. Devuelve false por defecto: sin "y" explícita no se
+ * borra nada.
+ *
+ * @param {string} question Texto de la pregunta.
+ * @param {boolean} [assumeYes] Si es true, no pregunta y devuelve true.
+ * @returns {Promise<boolean>} true solo si la respuesta empieza por "y".
+ */
+const confirmDestructive = async (question, assumeYes = false) => {
+  if (assumeYes) {
+    return true;
+  }
+
+  // Sin terminal interactiva (CI, pipe) no hay forma de confirmar: se aborta.
+  if (!process.stdin.isTTY) {
+    console.error(
+      '\nNo hay terminal interactiva para confirmar el borrado. Repite con --yes si es lo que quieres.\n'
+    );
+    return false;
+  }
+
+  const readline = createInterface({ input: process.stdin, output: process.stdout });
+
+  try {
+    const answer = await readline.question(question);
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    readline.close();
+  }
+};
+
+/**
+ * Borra los issues de demo del proyecto, uno a uno.
+ *
+ * `deleteSubtasks=true` porque los issues de demo no tienen subtareas, pero si
+ * alguien añadió alguna a mano el borrado no debe quedarse a medias.
+ *
+ * @param {string} projectKey Key del proyecto.
+ * @param {boolean} [assumeYes] No pedir confirmación.
+ * @returns {Promise<{ deleted: string[], failed: { key: string, error: string }[] } | null>}
+ *   null cuando el usuario cancela.
+ */
+const cleanDemoIssues = async (projectKey, assumeYes = false) => {
+  const demoIssues = await searchDemoIssues(projectKey);
+
+  if (demoIssues.length === 0) {
+    console.log(`\nNo hay issues "${PREFIX}" en ${projectKey}. Nada que borrar.\n`);
+    return { deleted: [], failed: [] };
+  }
+
+  console.log(`\nSe van a borrar ${demoIssues.length} issue(s) de ${projectKey}:`);
+  for (const issue of demoIssues.slice(0, 10)) {
+    console.log(`  ${issue.key}  ${issue.summary}`);
+  }
+  if (demoIssues.length > 10) {
+    console.log(`  … y ${demoIssues.length - 10} más`);
+  }
+
+  const confirmed = await confirmDestructive(
+    `\nEsto no se puede deshacer. ¿Borrar ${demoIssues.length} issue(s)? [y/N] `,
+    assumeYes
+  );
+
+  if (!confirmed) {
+    console.log('Cancelado. No se ha borrado nada.');
+    return null;
+  }
+
+  const deleted = [];
+  const failed = [];
+
+  for (const issue of demoIssues) {
+    try {
+      await jira(`/issue/${issue.key}?deleteSubtasks=true`, { method: 'DELETE' });
+      deleted.push(issue.key);
+      console.log(`  borrado ${issue.key}`);
+    } catch (error) {
+      // Un issue puede fallar por permisos o porque alguien lo borró entre la
+      // búsqueda y el DELETE. Seguimos con el resto y lo reportamos al final.
+      failed.push({ key: issue.key, error: error.message.split('\n')[0] });
+      console.error(`  no se pudo borrar ${issue.key}: ${error.message.split('\n')[0]}`);
+    }
+  }
+
+  console.log(`\nBorrados ${deleted.length} de ${demoIssues.length}.`);
+
+  if (failed.length > 0) {
+    console.error(
+      'Fallaron algunos borrados. Si el error es 403, tu usuario necesita el permiso ' +
+        '"Delete issues" en el proyecto.'
+    );
+  }
+
+  return { deleted, failed };
+};
+
+/**
  * Punto de entrada.
  */
 const main = async () => {
@@ -263,6 +405,32 @@ const main = async () => {
   const issueType = await pickIssueType(projectKey);
   console.log(`Proyecto ${projectKey}, tipo de issue: ${issueType.name}`);
   console.log(`Los issues se asignarán a ${target.displayName}.\n`);
+
+  const wantsCleanOnly = process.argv.includes('--clean-only');
+  const wantsClean = process.argv.includes('--clean') || wantsCleanOnly;
+  const assumeYes = process.argv.includes('--yes');
+
+  if (wantsClean) {
+    // Se valida todo (proyecto, tipo de issue, persona) antes de borrar: así un
+    // email mal escrito no deja el proyecto limpio y sin datos nuevos.
+    const result = await cleanDemoIssues(projectKey, assumeYes);
+
+    if (result === null) {
+      return;
+    }
+
+    if (result.failed.length > 0) {
+      // Con restos de demo no se siembra: saldrían issues duplicados y el
+      // "23 issues" del vídeo dejaría de cuadrar.
+      console.error('\nSe aborta el seed para no duplicar datos.\n');
+      process.exitCode = 1;
+      return;
+    }
+
+    if (wantsCleanOnly) {
+      return;
+    }
+  }
 
   console.log('Creando issues abiertos…');
   const first = await createIssue({
