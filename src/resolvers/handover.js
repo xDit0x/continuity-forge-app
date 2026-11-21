@@ -72,11 +72,15 @@ const validate = (payload) => {
  *
  * @returns {string} For example "Traspaso de trabajo — 2026-11-17 14:32".
  */
-const buildTitle = () => {
+const buildTitle = (assigneeName) => {
   const now = new Date();
   const date = now.toISOString().slice(0, 10);
   const time = now.toISOString().slice(11, 16);
-  return `Traspaso de trabajo — ${date} ${time}`;
+  // The receiver's name keeps titles unique when the UI splits one handover
+  // among several people in the same minute (Confluence rejects duplicate
+  // titles inside a space).
+  const forWhom = assigneeName ? ` para ${assigneeName}` : '';
+  return `Traspaso de trabajo${forWhom} — ${date} ${time}`;
 };
 
 /**
@@ -171,7 +175,7 @@ export const handover = async (req) => {
   let page;
   try {
     page = await createHandoverPage({
-      title: buildTitle(),
+      title: buildTitle(assigneeName),
       assigneeName,
       notes,
       siteUrl,
