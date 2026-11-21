@@ -69,7 +69,8 @@ const selectBoxStyle = xcss({ width: '240px' });
  * @param {object} props
  * @param {import('../../types/contracts').AffectedIssue[]} props.issues
  *   Issues left without an owner, straight from the `simulate` response.
- * @param {() => void} [props.onComplete] Called once every handover succeeded.
+ * @param {(response: import('../../types/contracts').HandoverResponse) => void} [props.onComplete]
+ *   Called once the handover succeeded, with the resolver response.
  */
 const HandoverPanel = ({ issues, onComplete }) => {
   /**
@@ -229,7 +230,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
       const response = await invoke('handover', { assignments: assignmentList });
       setSentGroups(groups);
       setResult(response);
-      onComplete?.();
+      onComplete?.(response);
     } catch (err) {
       // The resolver says which issues were already reassigned, if any.
       setError(err?.message || 'Could not complete the handover.');

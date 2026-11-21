@@ -133,6 +133,31 @@ export const RISK_LEVELS = Object.freeze({
  * @property {string}          explanation          Human readable summary.
  */
 
+/**
+ * Input of the `registerAbsence` resolver: sent by the UI right after a
+ * handover succeeds, so the absence shows up in "Welcome back".
+ *
+ * @typedef {object} RegisterAbsenceRequest
+ * @property {string} assignee          Atlassian accountId of the absent person.
+ * @property {string} from              First day of the absence, ISO-8601.
+ * @property {string} to                Last day of the absence, ISO-8601.
+ * @property {string} [handoverPageUrl] Confluence page created by the handover.
+ */
+
+/**
+ * One registered absence, as stored in Forge Storage and returned by
+ * `registerAbsence` and `listAbsences` (the latter returns an array).
+ *
+ * @typedef {object} AbsenceRecord
+ * @property {string} assignee        Atlassian accountId of the absent person.
+ * @property {string} assigneeName    Display name at registration time.
+ * @property {string} from            First day of the absence, ISO-8601.
+ * @property {string} to              Last day of the absence, ISO-8601.
+ * @property {string} handoverPageUrl Confluence handover page, or ''.
+ * @property {string} registeredAt    ISO timestamp.
+ * @property {string} registeredBy    accountId of who confirmed the handover.
+ */
+
 // Re-exported for convenience so consumers can import types and values from
 // the same module: `import { RISK_LEVELS } from '../types/contracts'`.
 export default { RISK_LEVELS };
