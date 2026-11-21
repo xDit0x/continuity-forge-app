@@ -77,7 +77,7 @@ const fieldStyle = (minWidth, grow) => xcss({ flexGrow: grow, minWidth });
 /* -------------------------------------------------------------------------- */
 
 const RISK_PANEL = { low: 'success', medium: 'warning', high: 'error' };
-const RISK_LABEL = { low: 'Riesgo bajo', medium: 'Riesgo medio', high: 'Riesgo alto' };
+const RISK_LABEL = { low: 'Low risk', medium: 'Medium risk', high: 'High risk' };
 const RISK_BORDER = {
   low: 'color.border.success',
   medium: 'color.border.warning',
@@ -114,7 +114,7 @@ const isOverdue = (iso) => Boolean(iso) && Date.parse(iso) < Date.now();
 const groupByTeam = (issues) => {
   const groups = new Map();
   for (const issue of issues) {
-    const team = issue.team || 'Sin equipo';
+    const team = issue.team || 'No team';
     if (!groups.has(team)) {
       groups.set(team, []);
     }
@@ -132,8 +132,8 @@ const headWith = (labels) => ({
   cells: labels.map((label) => ({ key: label.toLowerCase(), content: label })),
 });
 
-const AFFECTED_HEAD = headWith(['Issue', 'Resumen', 'Estado', 'Vencimiento']);
-const TEAM_BLOCKED_HEAD = headWith(['Issue', 'Resumen', 'Bloqueado por']);
+const AFFECTED_HEAD = headWith(['Issue', 'Summary', 'Status', 'Due date']);
+const TEAM_BLOCKED_HEAD = headWith(['Issue', 'Summary', 'Blocked by']);
 
 /** @param {import('../../types/contracts').AffectedIssue[]} issues */
 const affectedRows = (issues) =>
@@ -437,7 +437,7 @@ const SimulateForm = () => {
                       <Box xcss={xcss({ flexGrow: 1 })}>
                         <ProgressBar
                           value={item.count / maxTeamCount}
-                          ariaLabel={`Bloqueos del equipo ${item.team}`}
+                          ariaLabel={`Blocks by team ${item.team}`}
                         />
                       </Box>
                       <Box xcss={xcss({ width: '32px' })}>
@@ -480,8 +480,8 @@ const SimulateForm = () => {
             <Tabs id="continuity-results">
               <TabList>
                 <Tab>{`Issues afectadas (${result.affectedIssues.length})`}</Tab>
-                <Tab>{`Dependencias (${result.blockedIssues.length})`}</Tab>
-                <Tab>Traspaso</Tab>
+                <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
+                <Tab>Handover</Tab>
               </TabList>
 
               <TabPanel>
@@ -508,7 +508,7 @@ const SimulateForm = () => {
                       {teams.map((group) => (
                         <Stack key={group.team} space="space.100">
                           <Inline space="space.100" alignBlock="center">
-                            <Heading size="xsmall">{`Equipo ${group.team}`}</Heading>
+                            <Heading size="xsmall">{`Team ${group.team}`}</Heading>
                             <Lozenge appearance="inprogress">{String(group.issues.length)}</Lozenge>
                           </Inline>
                           <DynamicTable

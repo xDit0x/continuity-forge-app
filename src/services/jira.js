@@ -359,7 +359,7 @@ export const resolveUserAccountId = async (query) => {
   const value = String(query ?? '').trim();
 
   if (!value) {
-    throw new Error('Necesito el email o el nombre de la persona.');
+    throw new Error('I need the email or name of the person.');
   }
 
   // AccountIds are opaque strings (24 hex chars, or "712020:..." for some

@@ -5,7 +5,7 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: continuity-app
+      title: Continuity
   # Week 2: lets the backend call Forge LLM (Claude) to write the explanation.
   # Declaring the module is what grants the app access to the models; there is
   # no extra OAuth scope involved.
@@ -26,69 +26,69 @@ modules:
         - return-summary
   action:
     - key: simulate-absence
-      name: Simular ausencia
+      name: Simulate absence
       function: simulateAction
       actionVerb: GET
       description: >-
-        Calcula el impacto de que una persona se ausente entre dos fechas: issues
-        que quedarían sin responsable, dependencias bloqueadas y nivel de riesgo.
+        Calculates the impact of a person being absent between two dates: issues
+        that would be left without an owner, blocked dependencies and risk level.
       inputs:
         assignee:
-          title: Persona ausente
+          title: Absent person
           type: string
           required: true
-          description: Email o nombre exacto en Jira de la persona que se ausenta.
+          description: Exact email or name in Jira of the person who is absent.
         from:
-          title: Primer día
+          title: First day
           type: string
           required: true
-          description: Fecha ISO 8601 (YYYY-MM-DD) del primer día de la ausencia.
+          description: ISO 8601 date (YYYY-MM-DD) of the first day of the absence.
         to:
-          title: Último día
+          title: Last day
           type: string
           required: true
-          description: Fecha ISO 8601 (YYYY-MM-DD) del último día de la ausencia.
+          description: ISO 8601 date (YYYY-MM-DD) of the last day of the absence.
     - key: create-handover
-      name: Crear traspaso
+      name: Create handover
       function: handoverAction
       actionVerb: CREATE
       description: >-
-        Reasigna issues a un nuevo responsable y crea una página de traspaso en
-        Confluence con notas de contexto. Máximo 20 issues por traspaso.
+        Reassigns issues to a new owner and creates a handover page in Confluence
+        with context notes. Maximum 20 issues per handover.
       inputs:
         issueKeys:
-          title: Claves de issue
+          title: Issue keys
           type: string
           required: true
-          description: Claves separadas por comas, por ejemplo "ITO-9632, ITO-9631". Máximo 20.
+          description: Comma-separated keys, for example "ITO-9632, ITO-9631". Maximum 20.
         assignee:
-          title: Nuevo responsable
+          title: New owner
           type: string
           required: true
-          description: Email o nombre exacto en Jira de la persona que recibe los issues.
+          description: Exact email or name in Jira of the person receiving the issues.
     - key: return-summary
-      name: Resumen al volver
+      name: Return summary
       function: returnSummaryAction
       actionVerb: GET
       description: >-
-        Resume qué le espera a una persona al volver de una ausencia: issues
-        abiertos asignados a ella y los que se completaron mientras no estaba.
+        Summarizes what awaits a person when they return from an absence: open
+        issues assigned to them and those completed while they were away.
       inputs:
         assignee:
-          title: Persona que vuelve
+          title: Returning person
           type: string
           required: true
-          description: Email o nombre exacto en Jira de la persona que vuelve.
+          description: Exact email or name in Jira of the person returning.
         from:
-          title: Primer día
+          title: First day
           type: string
           required: true
-          description: Fecha ISO 8601 (YYYY-MM-DD) del primer día de la ausencia.
+          description: ISO 8601 date (YYYY-MM-DD) of the first day of the absence.
         to:
-          title: Último día
+          title: Last day
           type: string
           required: true
-          description: Fecha ISO 8601 (YYYY-MM-DD) del último día de la ausencia.
+          description: ISO 8601 date (YYYY-MM-DD) of the last day of the absence.
   function:
     - key: resolver
       handler: index.handler

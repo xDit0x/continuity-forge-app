@@ -350,7 +350,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
               </Text>
               {chosen.map((receiver) => (
                 <Button key={receiver.id} appearance="subtle" onClick={() => assignRestTo(receiver.id)}>
-                  {receiver.name || 'Persona'}
+                  {receiver.name || 'Person'}
                 </Button>
               ))}
             </Inline>
