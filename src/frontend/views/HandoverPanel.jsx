@@ -57,8 +57,9 @@ const PAGE_SIZE = 10;
  * @param {object} props
  * @param {import('../../types/contracts').AffectedIssue[]} props.issues
  *   Issues left without an owner, straight from the `simulate` response.
+ * @param {() => void} [props.onComplete] Called once the handover succeeded.
  */
-const HandoverPanel = ({ issues }) => {
+const HandoverPanel = ({ issues, onComplete }) => {
   // Nothing is pre-selected on purpose: reassigning is a real write in Jira,
   // so every issue that moves must be an explicit choice of the user.
   const [selected, setSelected] = useState([]);
@@ -120,6 +121,8 @@ const HandoverPanel = ({ issues }) => {
       // The payload is exactly HandoverRequest: no extra fields allowed.
       const response = await invoke('handover', { issueKeys: selected, assignee });
       setResult(response);
+      // Lets the parent move its progress tracker to the "Traspaso" step.
+      onComplete?.();
     } catch (err) {
       // The resolver sends user-facing messages on purpose (partial state,
       // missing permissions...), so we show them as-is.
