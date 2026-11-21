@@ -7,6 +7,12 @@ import {
   Heading,
   HelperMessage,
   Link,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
   SectionMessage,
   Spinner,
   Stack,
@@ -40,17 +46,29 @@ import {
 const MAX_SELECTION = 20;
 
 /**
+ * How many issues the checkbox list shows at once.
+ *
+ * A person can have 100 open issues; listing all of them (most disabled) makes
+ * the panel unusable. The list grows in steps of PAGE_SIZE on demand.
+ */
+const PAGE_SIZE = 10;
+
+/**
  * @param {object} props
  * @param {import('../../types/contracts').AffectedIssue[]} props.issues
  *   Issues left without an owner, straight from the `simulate` response.
  */
 const HandoverPanel = ({ issues }) => {
-  // Pre-select the most urgent issues (the resolver already sorts by due date)
-  // but never more than the batch limit the backend accepts.
-  const [selected, setSelected] = useState(() =>
-    issues.slice(0, MAX_SELECTION).map((issue) => issue.key)
-  );
+  // Nothing is pre-selected on purpose: reassigning is a real write in Jira,
+  // so every issue that moves must be an explicit choice of the user.
+  const [selected, setSelected] = useState([]);
   const [assignee, setAssignee] = useState('');
+  // Display name of the new owner, only used in the confirmation modal.
+  const [assigneeName, setAssigneeName] = useState('');
+  // Number of issues currently listed (grows with "Mostrar más").
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  // Whether the "¿Seguro?" confirmation modal is open.
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
   /** @type {[import('../../types/contracts').HandoverResponse | null, Function]} */
   const [result, setResult] = useState(null);
@@ -73,7 +91,10 @@ const HandoverPanel = ({ issues }) => {
     });
   };
 
-  const handleConfirm = async () => {
+  /**
+   * First click: validate and ask for confirmation. Nothing is written yet.
+   */
+  const openConfirm = () => {
     if (selected.length === 0) {
       setError('Selecciona al menos un issue para traspasar.');
       return;
@@ -82,7 +103,15 @@ const HandoverPanel = ({ issues }) => {
       setError('Elige quién recibe el traspaso.');
       return;
     }
+    setError('');
+    setIsConfirmOpen(true);
+  };
 
+  /**
+   * Second click (inside the modal): this is the only place that reassigns.
+   */
+  const handleConfirm = async () => {
+    setIsConfirmOpen(false);
     setError('');
     setResult(null);
     setIsLoading(true);
@@ -108,8 +137,11 @@ const HandoverPanel = ({ issues }) => {
   const reset = () => {
     setResult(null);
     setError('');
-    setSelected(issues.slice(0, MAX_SELECTION).map((issue) => issue.key));
+    setSelected([]);
     setAssignee('');
+    setAssigneeName('');
+    setVisibleCount(PAGE_SIZE);
+    setIsConfirmOpen(false);
   };
 
   // After a successful handover the form is finished. Keeping it visible would
@@ -160,7 +192,7 @@ const HandoverPanel = ({ issues }) => {
       </Text>
 
       <Stack space="space.100">
-        {issues.map((issue) => {
+        {issues.slice(0, visibleCount).map((issue) => {
           const isSelected = selected.includes(issue.key);
           return (
             <Checkbox
@@ -176,6 +208,17 @@ const HandoverPanel = ({ issues }) => {
         })}
       </Stack>
 
+      {issues.length > visibleCount ? (
+        <Button
+          appearance="subtle"
+          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+        >
+          {`Mostrar ${Math.min(PAGE_SIZE, issues.length - visibleCount)} más (${
+            issues.length - visibleCount
+          } restantes)`}
+        </Button>
+      ) : null}
+
       <HelperMessage>
         {`Seleccionados ${selected.length} de ${MAX_SELECTION} (máximo por traspaso).`}
         {atLimit && issues.length > MAX_SELECTION
@@ -188,12 +231,15 @@ const HandoverPanel = ({ issues }) => {
         label="Nuevo responsable"
         placeholder="Busca por nombre o email"
         isRequired
-        onChange={(user) => setAssignee(user?.id ?? '')}
+        onChange={(user) => {
+          setAssignee(user?.id ?? '');
+          setAssigneeName(user?.name ?? '');
+        }}
       />
 
       <Button
         appearance="primary"
-        onClick={handleConfirm}
+        onClick={openConfirm}
         isDisabled={isLoading}
       >
         {isLoading ? 'Traspasando…' : 'Confirmar traspaso'}
@@ -206,6 +252,35 @@ const HandoverPanel = ({ issues }) => {
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
+
+      {/* Last safety net before writing to Jira and Confluence. */}
+      <ModalTransition>
+        {isConfirmOpen ? (
+          <Modal onClose={() => setIsConfirmOpen(false)}>
+            <ModalHeader>
+              <ModalTitle appearance="warning">¿Confirmar el traspaso?</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Stack space="space.100">
+                <Text>
+                  {`Vas a reasignar ${selected.length} issue(s) a ${
+                    assigneeName || 'la persona elegida'
+                  } y a crear una página de traspaso en Confluence.`}
+                </Text>
+                <Text>{selected.join(', ')}</Text>
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setIsConfirmOpen(false)}>
+                Cancelar
+              </Button>
+              <Button appearance="primary" onClick={handleConfirm}>
+                Sí, traspasar
+              </Button>
+            </ModalFooter>
+          </Modal>
+        ) : null}
+      </ModalTransition>
     </Stack>
   );
 };
