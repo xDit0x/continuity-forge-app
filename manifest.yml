@@ -16,6 +16,13 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+# Optional: pin the Confluence space where handover pages are created.
+# Empty = discover the first global space the user can see. Set it with:
+#   forge variables set CONFLUENCE_SPACE_KEY EO -e development
+environment:
+  variables:
+    - key: CONFLUENCE_SPACE_KEY
+      default: ''
 resources:
   - key: main
     path: src/frontend/index.jsx

@@ -31,16 +31,60 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;');
 
 /**
- * Finds a space where the current user can create pages.
+ * Space configured by the deployment, if any.
  *
- * For the hackathon demo we do not ask for configuration: we take the first
- * global space visible to the user. A real deployment would store the space in
- * Forge storage from a settings screen (week 3 frontend task for B).
+ * Read from a manifest environment variable so ops can pin the handover space
+ * without a code change. Empty means "discover one at runtime".
  *
- * @param {string} [preferredKey] Space key to use when present and visible.
+ * @returns {string | null} Space key in upper case, or null when unset.
+ */
+const configuredSpaceKey = () => {
+  const value = (process.env.CONFLUENCE_SPACE_KEY ?? '').trim().toUpperCase();
+  return value || null;
+};
+
+/**
+ * Finds the space where the page will be created.
+ *
+ * If a space is configured (argument or `CONFLUENCE_SPACE_KEY`), it is used
+ * strictly: an unknown key throws instead of silently writing to another space.
+ * Otherwise we fall back to the first global space visible to the user, which is
+ * good enough for a demo. A real deployment would store this in Forge storage
+ * from a settings screen (week 3 frontend task for B).
+ *
+ * @param {string} [preferredKey] Space key passed by the caller.
  * @returns {Promise<{ id: string, key: string }>} Space chosen for the page.
  */
 export const findSpace = async (preferredKey) => {
+  const explicitKey = (preferredKey || configuredSpaceKey())?.trim() ?? '';
+
+  if (explicitKey) {
+    // Look the space up by key: no need to page through every space in the site.
+    const response = await api.asUser().requestConfluence(
+      route`/wiki/api/v2/spaces?keys=${explicitKey}&limit=10`
+    );
+
+    if (!response.ok) {
+      console.error(`[confluence] space lookup failed with status ${response.status}`);
+      throw new Error(
+        `No se pudo leer Confluence (HTTP ${response.status}). Comprueba que la app está instalada en Confluence y que tienes acceso a algún espacio.`
+      );
+    }
+
+    const page = await response.json();
+    const match = (page.results ?? []).find(
+      (space) => String(space.key).toUpperCase() === explicitKey.toUpperCase()
+    );
+
+    if (!match) {
+      throw new Error(
+        `El espacio de Confluence "${explicitKey}" no existe o no tienes acceso a él.`
+      );
+    }
+
+    return { id: String(match.id), key: match.key };
+  }
+
   const response = await api.asUser().requestConfluence(
     route`/wiki/api/v2/spaces?limit=50&type=global`
   );
@@ -54,8 +98,8 @@ export const findSpace = async (preferredKey) => {
 
   const page = await response.json();
   const spaces = page.results ?? [];
-  const preferred = spaces.find((space) => space.key === preferredKey);
-  const chosen = preferred ?? spaces[0];
+  // No configured key: the first global space is the demo default.
+  const chosen = spaces[0];
 
   if (!chosen) {
     throw new Error('No hay ningún espacio de Confluence visible para crear el traspaso.');
