@@ -9,7 +9,7 @@
  * Contract with Rovo (see the `action` module in manifest.yml):
  * - the handler receives `(payload, context)`;
  * - `payload` contains the declared inputs plus `payload.context` (Jira context);
- * - `context.accountId` is the *invoking* user, not the absent person.
+ * - `context.principal.accountId` is the *invoking* user, not the absent person.
  *
  * Security note: inputs come from an LLM and can be wrong or malicious. They are
  * never used for authorization — every Jira/Confluence call runs with
@@ -66,11 +66,11 @@ const parseIssueKeys = (value) => {
  * Answers "what happens if X is away from A to B?".
  *
  * @param {object} payload Rovo inputs.
- * @param {{ accountId?: string }} [context] Forge function context.
+ * @param {{ principal?: { accountId?: string } }} [context] Forge function context.
  * @returns {Promise<import('./types/contracts').SimulateResponse>} Impact.
  */
 export const simulateAction = async (payload = {}, context = {}) => {
-  console.log(`[mcp] simulate-absence invoked by ${context?.accountId ?? 'unknown'}`);
+  console.log(`[mcp] simulate-absence invoked by ${context?.principal?.accountId ?? 'unknown'}`);
 
   const accountId = await resolveUserAccountId(payload.assignee);
 
@@ -90,11 +90,11 @@ export const simulateAction = async (payload = {}, context = {}) => {
  * `simulate-absence` so the agent can reuse the dates from the conversation.
  *
  * @param {object} payload Rovo inputs.
- * @param {{ accountId?: string }} [context] Forge function context.
+ * @param {{ principal?: { accountId?: string } }} [context] Forge function context.
  * @returns {Promise<import('./types/contracts').ReturnSummaryResponse>} Summary.
  */
 export const returnSummaryAction = async (payload = {}, context = {}) => {
-  console.log(`[mcp] return-summary invoked by ${context?.accountId ?? 'unknown'}`);
+  console.log(`[mcp] return-summary invoked by ${context?.principal?.accountId ?? 'unknown'}`);
 
   const accountId = await resolveUserAccountId(payload.assignee);
 
@@ -115,11 +115,11 @@ export const returnSummaryAction = async (payload = {}, context = {}) => {
  * Splitting work per person is still available from the UI.
  *
  * @param {object} payload Rovo inputs.
- * @param {{ accountId?: string }} [context] Forge function context.
+ * @param {{ principal?: { accountId?: string } }} [context] Forge function context.
  * @returns {Promise<import('./types/contracts').HandoverResponse>} Handover result.
  */
 export const handoverAction = async (payload = {}, context = {}) => {
-  console.log(`[mcp] create-handover invoked by ${context?.accountId ?? 'unknown'}`);
+  console.log(`[mcp] create-handover invoked by ${context?.principal?.accountId ?? 'unknown'}`);
 
   const issueKeys = parseIssueKeys(payload.issueKeys);
 
