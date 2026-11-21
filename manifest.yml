@@ -13,9 +13,93 @@ modules:
     - key: continuity-llm
       model:
         - claude
+  # Week 5: Rovo / MCP. The `action` modules expose the backend as tools and
+  # `rovo:mcp` publishes them so custom agents (and external MCP clients) can
+  # call them. The handlers live in src/actions.js and delegate to the same
+  # resolvers used by the UI, so limits and validation stay in one place.
+  rovo:mcp:
+    - key: continuity-mcp
+      name: Continuity
+      tools:
+        - simulate-absence
+        - create-handover
+        - return-summary
+  action:
+    - key: simulate-absence
+      name: Simular ausencia
+      function: simulateAction
+      actionVerb: GET
+      description: >-
+        Calcula el impacto de que una persona se ausente entre dos fechas: issues
+        que quedarían sin responsable, dependencias bloqueadas y nivel de riesgo.
+      inputs:
+        assignee:
+          title: Persona ausente
+          type: string
+          required: true
+          description: Email o nombre exacto en Jira de la persona que se ausenta.
+        from:
+          title: Primer día
+          type: string
+          required: true
+          description: Fecha ISO 8601 (YYYY-MM-DD) del primer día de la ausencia.
+        to:
+          title: Último día
+          type: string
+          required: true
+          description: Fecha ISO 8601 (YYYY-MM-DD) del último día de la ausencia.
+    - key: create-handover
+      name: Crear traspaso
+      function: handoverAction
+      actionVerb: CREATE
+      description: >-
+        Reasigna issues a un nuevo responsable y crea una página de traspaso en
+        Confluence con notas de contexto. Máximo 20 issues por traspaso.
+      inputs:
+        issueKeys:
+          title: Claves de issue
+          type: string
+          required: true
+          description: Claves separadas por comas, por ejemplo "ITO-9632, ITO-9631". Máximo 20.
+        assignee:
+          title: Nuevo responsable
+          type: string
+          required: true
+          description: Email o nombre exacto en Jira de la persona que recibe los issues.
+    - key: return-summary
+      name: Resumen al volver
+      function: returnSummaryAction
+      actionVerb: GET
+      description: >-
+        Resume qué le espera a una persona al volver de una ausencia: issues
+        abiertos asignados a ella y los que se completaron mientras no estaba.
+      inputs:
+        assignee:
+          title: Persona que vuelve
+          type: string
+          required: true
+          description: Email o nombre exacto en Jira de la persona que vuelve.
+        from:
+          title: Primer día
+          type: string
+          required: true
+          description: Fecha ISO 8601 (YYYY-MM-DD) del primer día de la ausencia.
+        to:
+          title: Último día
+          type: string
+          required: true
+          description: Fecha ISO 8601 (YYYY-MM-DD) del último día de la ausencia.
   function:
     - key: resolver
       handler: index.handler
+    # One function module per Rovo action: the `function` field above is the
+    # module key, and the handler points to the exported function in actions.js.
+    - key: simulateAction
+      handler: actions.simulateAction
+    - key: handoverAction
+      handler: actions.handoverAction
+    - key: returnSummaryAction
+      handler: actions.returnSummaryAction
 # Optional: pin the Confluence space where handover pages are created.
 # Empty = discover the first global space the user can see. Set it with:
 #   forge variables set CONFLUENCE_SPACE_KEY EO -e development

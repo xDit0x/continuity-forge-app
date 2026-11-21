@@ -338,6 +338,82 @@ export const getUserDisplayName = async (accountId) => {
 };
 
 /**
+ * Turns a human reference (email or display name) into an Atlassian accountId.
+ *
+ * The MCP actions receive text written by a language model, not an accountId:
+ * "Ada", "ada@empresa.com". Jira's user search is the only reliable way to map
+ * that to an accountId, and it is called with `asUser()` so we only see users
+ * the caller can see.
+ *
+ * Resolution order, deterministic on purpose:
+ * 1. Looks like an accountId already → use it as-is.
+ * 2. Exact email match.
+ * 3. Exact display name, only when it is unique.
+ * 4. Single search result.
+ * 5. Otherwise fail listing candidates: a wrong assignee is worse than an error.
+ *
+ * @param {string} query Email, display name or accountId.
+ * @returns {Promise<string>} Atlassian accountId.
+ */
+export const resolveUserAccountId = async (query) => {
+  const value = String(query ?? '').trim();
+
+  if (!value) {
+    throw new Error('Necesito el email o el nombre de la persona.');
+  }
+
+  // AccountIds are opaque strings (24 hex chars, or "712020:..." for some
+  // tenants). Passing one through avoids a search that cannot match it.
+  if (!value.includes('@') && !value.includes(' ') && /^[0-9a-zA-Z:-]{16,}$/.test(value)) {
+    return value;
+  }
+
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/user/search?query=${value}&maxResults=20`
+  );
+
+  if (!response.ok) {
+    console.error(`[jira] user search failed with status ${response.status}`);
+    throw new Error(`No se pudo buscar a "${value}" en Jira (HTTP ${response.status}).`);
+  }
+
+  const users = (await response.json()) ?? [];
+
+  if (users.length === 0) {
+    throw new Error(
+      `No encuentro a "${value}" en Jira. Prueba con su email exacto o su nombre completo.`
+    );
+  }
+
+  const lower = value.toLowerCase();
+
+  const byEmail = users.find((user) => user.emailAddress?.toLowerCase() === lower);
+  if (byEmail?.accountId) {
+    return byEmail.accountId;
+  }
+
+  const byName = users.filter((user) => user.displayName?.toLowerCase() === lower);
+  if (byName.length === 1 && byName[0].accountId) {
+    return byName[0].accountId;
+  }
+
+  if (users.length === 1 && users[0].accountId) {
+    return users[0].accountId;
+  }
+
+  // Several people match: list a few so the caller can pick an email.
+  const candidates = users
+    .slice(0, 5)
+    .map((user) => user.emailAddress ?? user.displayName)
+    .filter(Boolean)
+    .join(', ');
+
+  throw new Error(
+    `"${value}" coincide con varias personas: ${candidates}. Repite la petición usando el email exacto.`
+  );
+};
+
+/**
  * Assigns an issue to a new owner.
  *
  * Uses `asUser()` so Jira itself enforces the assignee permission: if the
