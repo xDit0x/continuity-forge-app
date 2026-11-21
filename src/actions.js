@@ -125,7 +125,7 @@ export const handoverAction = async (payload = {}, context = {}) => {
 
   if (issueKeys.length === 0) {
     throw new Error(
-      'Necesito al menos una clave de issue, por ejemplo "ITO-9632". Puedes separar varias con comas.'
+      'I need at least one issue key, for example "ITO-9632". You can separate several with commas.'
     );
   }
 

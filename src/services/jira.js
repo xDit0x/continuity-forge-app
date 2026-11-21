@@ -374,14 +374,14 @@ export const resolveUserAccountId = async (query) => {
 
   if (!response.ok) {
     console.error(`[jira] user search failed with status ${response.status}`);
-    throw new Error(`No se pudo buscar a "${value}" en Jira (HTTP ${response.status}).`);
+    throw new Error(`Could not search for "${value}" in Jira (HTTP ${response.status}).`);
   }
 
   const users = (await response.json()) ?? [];
 
   if (users.length === 0) {
     throw new Error(
-      `No encuentro a "${value}" en Jira. Prueba con su email exacto o su nombre completo.`
+      `I cannot find "${value}" in Jira. Try their exact email or full name.`
     );
   }
 
@@ -439,6 +439,6 @@ export const reassignIssue = async (issueKey, accountId) => {
 
   if (!response.ok) {
     console.error(`[jira] reassign ${issueKey} failed with status ${response.status}`);
-    throw new Error(`No se pudo reasignar ${issueKey} (HTTP ${response.status}).`);
+    throw new Error(`Could not reassign ${issueKey} (HTTP ${response.status}).`);
   }
 };
