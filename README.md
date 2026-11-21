@@ -1,109 +1,109 @@
 # Continuity
 
-Forge app (Jira UI Kit + Confluence) para gestionar ausencias: simula el impacto
-de que alguien se ausente, reparte sus issues entre compañeros y deja una página
-de traspaso en Confluence. Incluye una vista de "resumen al volver".
+Forge app (Jira UI Kit + Confluence) to manage absences: simulates the impact
+of someone being away, distributes their issues among teammates and leaves a
+handover page in Confluence. Includes a "welcome back" summary view.
 
-## Estructura
+## Structure
 
 ```
-manifest.yml               Módulos, función, scopes y variables de entorno
-src/resolvers/             Endpoints del backend (simulate, handover, returnSummary)
-  index.js                 Registro de resolvers
-  simulate.js              Impacto de una ausencia + nivel de riesgo
-  handover.js              Reasignación (uno o varios responsables) + página
-  returnSummary.js         "Qué pasó mientras no estabas"
-  absence.js               Validación compartida del payload de ausencia
-src/services/              Clientes de producto
-  jira.js                  Búsquedas JQL, lectura de issues, reasignación
-  confluence.js            Descubrimiento de espacio y creación de página (API v2)
-  llm.js                   Explicaciones y notas con Forge LLM + plantillas de respaldo
-src/types/contracts.js     Contrato congelado entre backend y frontend (JSDoc)
-src/utils/dates.js         Utilidades de fechas ISO-8601
-src/frontend/              UI Kit (propiedad de B; A no lo toca)
-scripts/seed-demo.mjs      Datos de demo reproducibles (se ejecuta en local)
+manifest.yml               Modules, function, scopes and environment variables
+src/resolvers/             Backend endpoints (simulate, handover, returnSummary)
+  index.js                 Resolver registration
+  simulate.js              Impact of an absence + risk level
+  handover.js              Reassignment (one or several owners) + page
+  returnSummary.js         "What happened while you were away"
+  absence.js               Shared validation of the absence payload
+src/services/              Product clients
+  jira.js                  JQL searches, issue reads, reassignment
+  confluence.js            Space discovery and page creation (API v2)
+  llm.js                   Explanations and notes with Forge LLM + fallback templates
+src/types/contracts.js     Frozen contract between backend and frontend (JSDoc)
+src/utils/dates.js         ISO-8601 date utilities
+src/frontend/              UI Kit (owned by B; A does not touch it)
+scripts/seed-demo.mjs      Reproducible demo data (runs locally)
 ```
 
-## Contratos
+## Contracts
 
-| Resolver | Payload | Respuesta |
+| Resolver | Payload | Response |
 |---|---|---|
 | `simulate` | `{ assignee, from, to }` | `{ riskLevel, affectedIssues, blockedIssues, explanation }` |
-| `handover` | `{ assignments: [{ key, assignee }] }` o `{ issueKeys, assignee }` | `{ reassigned, confluencePageUrl, notes }` |
+| `handover` | `{ assignments: [{ key, assignee }] }` or `{ issueKeys, assignee }` | `{ reassigned, confluencePageUrl, notes }` |
 | `returnSummary` | `{ assignee, from, to }` | `{ absentDays, openIssues, completedWhileAway, explanation }` |
 
-Reglas relevantes:
+Relevant rules:
 
-- Máximo **20 issues** por traspaso (presupuesto de 25 s del resolver).
-- `assignments` es el formato preferido; `issueKeys + assignee` sigue aceptado.
-- `explanation` siempre es string: si el LLM falla se usa una plantilla.
-- Los errores llegan en español y son accionables; la UI los muestra tal cual.
+- Maximum **20 issues** per handover (25 s resolver budget).
+- `assignments` is the preferred format; `issueKeys + assignee` is still accepted.
+- `explanation` is always a string: a template is used if the LLM fails.
+- Errors are actionable and shown as-is by the UI.
 
-Los tipos completos están documentados en `src/types/contracts.js`.
+Full types are documented in `src/types/contracts.js`.
 
-## Variables de entorno
+## Environment variables
 
-| Variable | Por defecto | Uso |
+| Variable | Default | Usage |
 |---|---|---|
-| `CONFLUENCE_SPACE_KEY` | vacío | Key del espacio donde se crean las páginas de traspaso. Vacío = primer espacio global visible. |
+| `CONFLUENCE_SPACE_KEY` | empty | Key of the space where handover pages are created. Empty = first visible global space. |
 
 ```bash
 forge variables set CONFLUENCE_SPACE_KEY EO -e development
-forge deploy -e development --non-interactive   # las variables aplican al desplegar
+forge deploy -e development --non-interactive   # variables apply on deploy
 ```
 
-Si la key configurada no existe o el usuario no tiene acceso, el traspaso falla
-con un mensaje claro en lugar de escribir en otro espacio.
+If the configured key does not exist or the user has no access, the handover fails
+with a clear message instead of writing to another space.
 
 ## Rovo / MCP
 
-La app expone tres tools para agentes de Rovo (y clientes MCP externos):
+The app exposes three tools for Rovo agents (and external MCP clients):
 
-| Tool | Acción | Reutiliza |
+| Tool | Action | Reuses |
 |---|---|---|
-| `simulate-absence` | Riesgo e impacto de una ausencia | `simulate` |
-| `create-handover` | Reasigna issues y crea la página | `handover` |
-| `return-summary` | Qué espera al volver | `returnSummary` |
+| `simulate-absence` | Risk and impact of an absence | `simulate` |
+| `create-handover` | Reassigns issues and creates the page | `handover` |
+| `return-summary` | What awaits on return | `returnSummary` |
 
-Los handlers están en `src/actions.js` y sólo adaptan el payload: validación,
-límite de 20 issues, olas de 5 y mensajes de error son los mismos que en la UI.
-El agente escribe email o nombre, y `resolveUserAccountId()` lo convierte en
-`accountId` (falla listando candidatos si hay ambigüedad).
+Handlers live in `src/actions.js` and only adapt the payload: validation,
+the 20-issue limit, waves of 5 and error messages are the same as in the UI.
+The agent writes an email or name, and `resolveUserAccountId()` turns it into an
+`accountId` (it fails listing candidates when ambiguous).
 
-Requisitos:
+Requirements:
 
-- Rovo activado en el sitio (si no, las tools no aparecen en Rovo Studio).
-- `forge deploy` + `forge install --upgrade` tras cambiar módulos.
-- Para clientes externos: activar las tools en **Atlassian Administration → Apps
-  → Sites → Connected apps** y usar `https://mcp.atlassian.com/forge/<appId>`.
+- Rovo enabled on the site (otherwise the tools do not appear in Rovo Studio).
+- `forge deploy` + `forge install --upgrade` after changing modules.
+- For external clients: enable the tools in **Atlassian Administration → Apps
+  → Sites → Connected apps** and use `https://mcp.atlassian.com/forge/<appId>`.
 
-Probar: **Ask Rovo → Create agent → Tools → Connected apps → Continuity**, añadir
-las tres tools y publicar. Los logs del handler empiezan por `[mcp]`.
+Test: **Ask Rovo → Create agent → Tools → Connected apps → Continuity**, add
+the three tools and publish. Handler logs start with `[mcp]`.
 
-## Desarrollo
+## Development
 
 ```bash
 npm install
-npm run lint                  # ESLint (es lo que corre el CI)
-forge lint                    # valida manifest y módulos
+npm run lint                  # ESLint (what CI runs)
+forge lint                    # validates manifest and modules
 forge deploy -e development --non-interactive
 ```
 
-Cambios de scopes o módulos requieren, además, reinstalar:
+Scope or module changes also require reinstalling:
 
 ```bash
 forge install --upgrade -s one-atlas-nghv.atlassian.net -p Jira -e development
 forge install --upgrade -s one-atlas-nghv.atlassian.net -p Confluence -e development
 ```
 
-## Datos de demo
+## Demo data
 
-`scripts/seed-demo.mjs` crea 3 issues abiertos con due date, un link "Blocks"
-real y un issue ya cerrado. Se ejecuta en local con tu propio token; el token no
-se guarda ni se comparte.
+`scripts/seed-demo.mjs` creates 3 open issues with due dates, a real "Blocks"
+link and one already-closed issue. It runs locally with your own token; the token
+is not stored or shared.
 
 ```bash
-ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx npm run seed -- --list
-ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx npm run seed -- CONT
-ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx npm run seed -- CONT --assignee=ada@empresa.com
+ATLASSIAN_EMAIL=you@email ATLASSIAN_TOKEN=xxxx npm run seed -- --list
+ATLASSIAN_EMAIL=you@email ATLASSIAN_TOKEN=xxxx npm run seed -- CONT
+ATLASSIAN_EMAIL=you@email ATLASSIAN_TOKEN=xxxx npm run seed -- CONT --assignee=ada@company.com
 ```

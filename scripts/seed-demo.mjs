@@ -116,11 +116,11 @@ const resolveAssignee = async (value) => {
 const listProjects = async () => {
   const page = await jira('/project/search?maxResults=50&orderBy=name');
 
-  console.log('\nProyectos visibles:\n');
+  console.log('\nVisible projects:\n');
   for (const project of page.values ?? []) {
     console.log(`  ${project.key.padEnd(10)} ${project.name}`);
   }
-  console.log('\nVuelve a ejecutar el script con la key elegida, por ejemplo:');
+  console.log('\nRun the script again with the chosen key, for example:');
   console.log(`  node scripts/seed-demo.mjs ${page.values?.[0]?.key ?? 'CONT'}\n`);
 };
 
@@ -288,7 +288,7 @@ const confirmDestructive = async (question, assumeYes = false) => {
   // Sin terminal interactiva (CI, pipe) no hay forma de confirmar: se aborta.
   if (!process.stdin.isTTY) {
     console.error(
-      '\nNo hay terminal interactiva para confirmar el borrado. Repite con --yes si es lo que quieres.\n'
+      '\nNo interactive terminal to confirm deletion. Retry with --yes if that is what you want.\n'
     );
     return false;
   }
@@ -318,16 +318,16 @@ const cleanDemoIssues = async (projectKey, assumeYes = false) => {
   const demoIssues = await searchDemoIssues(projectKey);
 
   if (demoIssues.length === 0) {
-    console.log(`\nNo hay issues "${PREFIX}" en ${projectKey}. Nada que borrar.\n`);
+    console.log(`\nNo "${PREFIX}" issues in ${projectKey}. Nothing to delete.\n`);
     return { deleted: [], failed: [] };
   }
 
-  console.log(`\nSe van a borrar ${demoIssues.length} issue(s) de ${projectKey}:`);
+  console.log(`\n${demoIssues.length} issue(s) will be deleted from ${projectKey}:`);
   for (const issue of demoIssues.slice(0, 10)) {
     console.log(`  ${issue.key}  ${issue.summary}`);
   }
   if (demoIssues.length > 10) {
-    console.log(`  … y ${demoIssues.length - 10} más`);
+    console.log(`  … and ${demoIssues.length - 10} more`);
   }
 
   const confirmed = await confirmDestructive(
@@ -336,7 +336,7 @@ const cleanDemoIssues = async (projectKey, assumeYes = false) => {
   );
 
   if (!confirmed) {
-    console.log('Cancelado. No se ha borrado nada.');
+    console.log('Cancelled. Nothing was deleted.');
     return null;
   }
 
@@ -347,21 +347,21 @@ const cleanDemoIssues = async (projectKey, assumeYes = false) => {
     try {
       await jira(`/issue/${issue.key}?deleteSubtasks=true`, { method: 'DELETE' });
       deleted.push(issue.key);
-      console.log(`  borrado ${issue.key}`);
+      console.log(`  deleted ${issue.key}`);
     } catch (error) {
       // Un issue puede fallar por permisos o porque alguien lo borró entre la
       // búsqueda y el DELETE. Seguimos con el resto y lo reportamos al final.
       failed.push({ key: issue.key, error: error.message.split('\n')[0] });
-      console.error(`  no se pudo borrar ${issue.key}: ${error.message.split('\n')[0]}`);
+      console.error(`  could not delete ${issue.key}: ${error.message.split('\n')[0]}`);
     }
   }
 
-  console.log(`\nBorrados ${deleted.length} de ${demoIssues.length}.`);
+  console.log(`\nDeleted ${deleted.length} of ${demoIssues.length}.`);
 
   if (failed.length > 0) {
     console.error(
-      'Fallaron algunos borrados. Si el error es 403, tu usuario necesita el permiso ' +
-        '"Delete issues" en el proyecto.'
+      'Some deletions failed. If the error is 403, your user needs the ' +
+        '"Delete issues" permission on the project.'
     );
   }
 
@@ -386,7 +386,7 @@ const main = async () => {
   const wantsList = process.argv.includes('--list');
 
   const me = await jira('/myself');
-  console.log(`\nConectado como ${me.displayName} <${me.emailAddress}> en ${SITE}`);
+  console.log(`\nConnected as ${me.displayName} <${me.emailAddress}> on ${SITE}`);
 
   if (wantsList || args.length === 0) {
     await listProjects();
@@ -403,8 +403,8 @@ const main = async () => {
     : { accountId: me.accountId, displayName: me.displayName };
 
   const issueType = await pickIssueType(projectKey);
-  console.log(`Proyecto ${projectKey}, tipo de issue: ${issueType.name}`);
-  console.log(`Los issues se asignarán a ${target.displayName}.\n`);
+  console.log(`Project ${projectKey}, issue type: ${issueType.name}`);
+  console.log(`Issues will be assigned to ${target.displayName}.\n`);
 
   const wantsCleanOnly = process.argv.includes('--clean-only');
   const wantsClean = process.argv.includes('--clean') || wantsCleanOnly;
@@ -422,7 +422,7 @@ const main = async () => {
     if (result.failed.length > 0) {
       // Con restos de demo no se siembra: saldrían issues duplicados y el
       // "23 issues" del vídeo dejaría de cuadrar.
-      console.error('\nSe aborta el seed para no duplicar datos.\n');
+      console.error('\nSeed aborted to avoid duplicating data.\n');
       process.exitCode = 1;
       return;
     }
@@ -432,7 +432,7 @@ const main = async () => {
     }
   }
 
-  console.log('Creando issues abiertos…');
+  console.log('Creating open issues…');
   const first = await createIssue({
     projectKey,
     issueTypeId: issueType.id,
@@ -455,7 +455,7 @@ const main = async () => {
     dueDate: inDays(10),
   });
 
-  console.log('Creando la dependencia cross-team…');
+  console.log('Creating the cross-team dependency…');
   const blocked = await createIssue({
     projectKey,
     issueTypeId: issueType.id,
@@ -464,7 +464,7 @@ const main = async () => {
   });
   await linkBlocks(first, blocked);
 
-  console.log('Creando un issue ya cerrado (para el resumen al volver)…');
+  console.log('Creating an already-closed issue (for the return summary)…');
   const closed = await createIssue({
     projectKey,
     issueTypeId: issueType.id,
@@ -473,22 +473,22 @@ const main = async () => {
   });
   const wasClosed = await closeIssue(closed);
 
-  console.log('\nListo. Issues creados:');
-  console.log(`  ${first}   abierto  → el issue principal (bloquea a ${blocked})`);
-  console.log(`  ${second}  abierto`);
-  console.log(`  ${third}   abierto`);
-  console.log(`  ${blocked}  abierto, bloqueado por ${first}`);
+  console.log('\nDone. Issues created:');
+  console.log(`  ${first}   open  → main issue (blocks ${blocked})`);
+  console.log(`  ${second}  open`);
+  console.log(`  ${third}   open`);
+  console.log(`  ${blocked}  open, blocked by ${first}`);
   console.log(
     `  ${closed}  ${wasClosed ? 'cerrado (cuenta para "resumen al volver")' : 'abierto: el workflow no permitía cerrarlo'}`
   );
 
-  console.log('\nPara la demo con esta app:');
+  console.log('\nFor the demo with this app:');
   console.log(
     `  1. Simula la ausencia de ${target.displayName} con un rango que incluya HOY (${inDays(0)}).`
   );
-  console.log('  2. Deberías ver 3 issues sin responsable y 1 dependencia bloqueada.');
-  console.log('  3. Traspasa los issues y revisa la página creada en Confluence.');
-  console.log('  4. Abre el "resumen al volver" con el mismo rango.\n');
+  console.log('  2. You should see 3 unassigned issues and 1 blocked dependency.');
+  console.log('  3. Hand over the issues and check the page created in Confluence.');
+  console.log('  4. Open the "return summary" with the same range.\n');
 };
 
 main().catch((error) => {
