@@ -28,10 +28,9 @@ import {
  * Handover panel: distribute the absent person's issues among one or more
  * colleagues.
  *
- * The frozen contract (`HandoverRequest`) moves a list of issues to ONE
- * person, so the panel groups the issues by receiver and calls the `handover`
- * resolver once per receiver. Each receiver gets their own Confluence page with
- * only their issues.
+ * Uses the `assignments` shape of `HandoverRequest` (one owner per issue), so
+ * the whole distribution is ONE resolver call and ONE Confluence page that
+ * lists the work grouped by receiver.
  *
  * The parent gives it a `key` that changes per simulation so the panel starts
  * empty for every new simulation.
@@ -41,10 +40,10 @@ import {
 
 /**
  * Must match MAX_ISSUES_PER_HANDOVER in `src/resolvers/handover.js`: one
- * resolver call cannot reassign more than this (25s runtime budget). With
- * several receivers the limit applies to each receiver, not to the total.
+ * resolver call cannot reassign more than this (25s runtime budget). It is a
+ * limit on the TOTAL of the distribution, whatever the number of receivers.
  */
-const MAX_PER_RECEIVER = 20;
+const MAX_ISSUES = 20;
 
 /** How many issues the list shows at once ("Mostrar más" adds this many). */
 const PAGE_SIZE = 10;
@@ -87,9 +86,10 @@ const HandoverPanel = ({ issues, onComplete }) => {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
-  /** One entry per receiver already handed over: { name, response }. */
-  const [results, setResults] = useState([]);
-  const [isDone, setIsDone] = useState(false);
+  /** @type {[import('../../types/contracts').HandoverResponse | null, Function]} */
+  const [result, setResult] = useState(null);
+  /** Snapshot of the distribution that was sent, for the success screen. */
+  const [sentGroups, setSentGroups] = useState([]);
 
   /* ---------------------------- Derived data ---------------------------- */
 
@@ -201,10 +201,9 @@ const HandoverPanel = ({ issues, onComplete }) => {
       setError('Asigna al menos una issue a alguien.');
       return;
     }
-    const tooBig = groups.find((group) => group.keys.length > MAX_PER_RECEIVER);
-    if (tooBig) {
+    if (assignedCount > MAX_ISSUES) {
       setError(
-        `${tooBig.name} tiene ${tooBig.keys.length} issues: el máximo por persona es ${MAX_PER_RECEIVER}.`
+        `Has asignado ${assignedCount} issues: el máximo por traspaso es ${MAX_ISSUES}. Quita algunas y haz otro traspaso después.`
       );
       return;
     }
@@ -213,36 +212,30 @@ const HandoverPanel = ({ issues, onComplete }) => {
   };
 
   /**
-   * Second click (inside the modal): one resolver call per receiver, one after
-   * the other. If one fails we stop and say exactly who already got their work.
+   * Second click (inside the modal): the only place that writes. One call with
+   * every { key, assignee } pair; the backend reassigns and creates the page.
    */
   const handleConfirm = async () => {
     setIsConfirmOpen(false);
     setError('');
     setIsLoading(true);
 
-    const done = [];
-    for (const group of groups) {
-      try {
-        // The payload is exactly HandoverRequest: no extra fields allowed.
-        const response = await invoke('handover', { issueKeys: group.keys, assignee: group.id });
-        done.push({ name: group.name, response });
-      } catch (err) {
-        const already =
-          done.length > 0
-            ? ` Ya se completó el traspaso a: ${done.map((item) => item.name).join(', ')}.`
-            : '';
-        setResults(done);
-        setError(`Falló el traspaso a ${group.name}: ${err?.message || 'error desconocido'}.${already}`);
-        setIsLoading(false);
-        return;
-      }
-    }
+    const assignmentList = groups.flatMap((group) =>
+      group.keys.map((key) => ({ key, assignee: group.id }))
+    );
 
-    setResults(done);
-    setIsDone(true);
-    setIsLoading(false);
-    onComplete?.();
+    try {
+      // HandoverRequest, `assignments` shape: no other fields.
+      const response = await invoke('handover', { assignments: assignmentList });
+      setSentGroups(groups);
+      setResult(response);
+      onComplete?.();
+    } catch (err) {
+      // The resolver says which issues were already reassigned, if any.
+      setError(err?.message || 'No se pudo completar el traspaso.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   /** Back to an empty panel ("Hacer otro traspaso"). */
@@ -251,39 +244,53 @@ const HandoverPanel = ({ issues, onComplete }) => {
     setNextSlot((slot) => slot + 1);
     setAssignments({});
     setVisibleCount(PAGE_SIZE);
-    setResults([]);
-    setIsDone(false);
+    setResult(null);
+    setSentGroups([]);
     setError('');
     setIsConfirmOpen(false);
   };
 
   /* ------------------------------ Success ------------------------------- */
 
-  if (isDone) {
+  if (result) {
     return (
       <Stack space="space.300">
         <Heading size="medium">Traspaso completado</Heading>
-        {results.map((item) => (
-          <SectionMessage
-            key={item.name}
-            appearance="success"
-            title={`${item.response.reassigned.length} issue(s) para ${item.name}`}
-          >
-            <Stack space="space.100">
-              <Text>Página de traspaso con el contexto de cada issue:</Text>
-              <Box>
-                <Link href={item.response.confluencePageUrl} openNewTab>
-                  Abrir en Confluence
-                </Link>
-              </Box>
-              {item.response.notes.map((note) => (
-                <Text key={note.key} size="small">
-                  {`${note.key}: ${note.note}`}
-                </Text>
-              ))}
-            </Stack>
-          </SectionMessage>
-        ))}
+        <SectionMessage
+          appearance="success"
+          title={`${result.reassigned.length} issue(s) repartidas entre ${sentGroups.length} persona(s)`}
+        >
+          <Stack space="space.100">
+            <Text>Se ha creado la página de traspaso con el reparto y el contexto de cada issue.</Text>
+            <Box>
+              <Link href={result.confluencePageUrl} openNewTab>
+                Abrir la página en Confluence
+              </Link>
+            </Box>
+          </Stack>
+        </SectionMessage>
+
+        <Inline space="space.200" shouldWrap>
+          {sentGroups.map((group) => (
+            <Box key={group.id} xcss={summaryCardStyle}>
+              <Stack space="space.100">
+                <Inline spread="space-between" alignBlock="center">
+                  <User accountId={group.id} />
+                  <Lozenge appearance="success">{`${group.keys.length} tarea(s)`}</Lozenge>
+                </Inline>
+                {group.keys.map((key) => {
+                  const note = result.notes.find((item) => item.key === key);
+                  return (
+                    <Text key={key} size="small">
+                      {note ? `${key}: ${note.note}` : key}
+                    </Text>
+                  );
+                })}
+              </Stack>
+            </Box>
+          ))}
+        </Inline>
+
         <Inline>
           <Button appearance="default" onClick={reset}>
             Hacer otro traspaso
@@ -301,7 +308,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
         <Heading size="medium">Repartir el trabajo</Heading>
         <Text>
           Elige quién recibe el trabajo y asigna cada issue a una de esas personas.
-          Cada persona recibirá su propia página de traspaso en Confluence.
+          Se creará una página de traspaso en Confluence con el reparto.
         </Text>
       </Stack>
 
@@ -396,7 +403,12 @@ const HandoverPanel = ({ issues, onComplete }) => {
 
       {/* Step 3: live summary per receiver. */}
       <Stack space="space.150">
-        <Heading size="small">{`3. Resumen (${assignedCount} de ${issues.length} asignadas)`}</Heading>
+        <Inline space="space.100" alignBlock="center">
+          <Heading size="small">3. Resumen</Heading>
+          <Lozenge appearance={assignedCount > MAX_ISSUES ? 'removed' : 'default'}>
+            {`${assignedCount} / ${MAX_ISSUES} asignadas`}
+          </Lozenge>
+        </Inline>
         {groups.length === 0 ? (
           <Text color="color.text.subtle">Todavía no has asignado ninguna issue.</Text>
         ) : (
@@ -406,7 +418,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
                 <Stack space="space.100">
                   <Inline spread="space-between" alignBlock="center">
                     <User accountId={group.id} />
-                    <Lozenge appearance={group.keys.length > MAX_PER_RECEIVER ? 'removed' : 'inprogress'}>
+                    <Lozenge appearance="inprogress">
                       {`${group.keys.length} tarea(s)`}
                     </Lozenge>
                   </Inline>
@@ -442,7 +454,7 @@ const HandoverPanel = ({ issues, onComplete }) => {
             <ModalBody>
               <Stack space="space.150">
                 <Text>
-                  {`Vas a reasignar ${assignedCount} issue(s) entre ${groups.length} persona(s) y a crear una página de traspaso para cada una.`}
+                  {`Vas a reasignar ${assignedCount} issue(s) entre ${groups.length} persona(s) y a crear una página de traspaso en Confluence.`}
                 </Text>
                 {groups.map((group) => (
                   <Stack key={group.id} space="space.025">
