@@ -55,6 +55,31 @@ forge deploy -e development --non-interactive   # las variables aplican al despl
 Si la key configurada no existe o el usuario no tiene acceso, el traspaso falla
 con un mensaje claro en lugar de escribir en otro espacio.
 
+## Rovo / MCP
+
+La app expone tres tools para agentes de Rovo (y clientes MCP externos):
+
+| Tool | Acción | Reutiliza |
+|---|---|---|
+| `simulate-absence` | Riesgo e impacto de una ausencia | `simulate` |
+| `create-handover` | Reasigna issues y crea la página | `handover` |
+| `return-summary` | Qué espera al volver | `returnSummary` |
+
+Los handlers están en `src/actions.js` y sólo adaptan el payload: validación,
+límite de 20 issues, olas de 5 y mensajes de error son los mismos que en la UI.
+El agente escribe email o nombre, y `resolveUserAccountId()` lo convierte en
+`accountId` (falla listando candidatos si hay ambigüedad).
+
+Requisitos:
+
+- Rovo activado en el sitio (si no, las tools no aparecen en Rovo Studio).
+- `forge deploy` + `forge install --upgrade` tras cambiar módulos.
+- Para clientes externos: activar las tools en **Atlassian Administration → Apps
+  → Sites → Connected apps** y usar `https://mcp.atlassian.com/forge/<appId>`.
+
+Probar: **Ask Rovo → Create agent → Tools → Connected apps → Continuity**, añadir
+las tres tools y publicar. Los logs del handler empiezan por `[mcp]`.
+
 ## Desarrollo
 
 ```bash
