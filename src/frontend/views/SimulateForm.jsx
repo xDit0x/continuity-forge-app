@@ -11,6 +11,8 @@ import {
   Stack,
   Text,
   UserPicker,
+  Label,
+  RequiredAsterisk,
 } from '@forge/react';
 import HandoverPanel from './HandoverPanel';
 
@@ -137,19 +139,38 @@ const SimulateForm = () => {
         onChange={(user) => setAssignee(user?.id ?? '')}
       />
 
-      <DatePicker
-        name="from"
-        label="Desde"
-        isRequired
-        onChange={(value) => setFrom(value)}
-      />
+            <Stack space="space.050">
+        <Label labelFor="absence-from">
+          Desde
+          <RequiredAsterisk />
+        </Label>
+        <DatePicker
+          id="absence-from"
+          name="from"
+          value={from}
+          placeholder="Primer día de ausencia"
+          dateFormat="DD/MM/YYYY"
+          locale="es-ES"
+          onChange={(value) => setFrom(value)}
+        />
+      </Stack>
 
-      <DatePicker
-        name="to"
-        label="Hasta"
-        isRequired
-        onChange={(value) => setTo(value)}
-      />
+      <Stack space="space.050">
+        <Label labelFor="absence-to">
+          Hasta
+          <RequiredAsterisk />
+        </Label>
+        <DatePicker
+          id="absence-to"
+          name="to"
+          value={to}
+          placeholder="Último día de ausencia"
+          dateFormat="DD/MM/YYYY"
+          locale="es-ES"
+          minDate={from || undefined}
+          onChange={(value) => setTo(value)}
+        />
+      </Stack>
 
       <Button
         appearance="primary"
