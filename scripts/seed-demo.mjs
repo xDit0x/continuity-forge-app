@@ -13,7 +13,9 @@
  * Uso:
  *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs --list
  *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT
+ *   ATLASSIAN_EMAIL=tu@email ATLASSIAN_TOKEN=xxxx node scripts/seed-demo.mjs CONT --assignee=maria@empresa.com
  *
+ * Sin `--assignee`, los issues se asignan a ti (el dueño del token).
  * Crea un token en https://id.atlassian.com/manage-profile/security/api-tokens
  */
 
@@ -72,6 +74,32 @@ const inDays = (days) => {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Resuelve el destinatario de los issues del demo.
+ *
+ * Acepta un email (búsqueda de usuarios de Jira) o un accountId directo. Los
+ * emails son mucho más fáciles de recordar para el demo que el accountId.
+ *
+ * @param {string} value Email o accountId.
+ * @returns {Promise<{ accountId: string, displayName: string }>} Usuario.
+ */
+const resolveAssignee = async (value) => {
+  if (!value.includes('@')) {
+    return { accountId: value, displayName: value };
+  }
+
+  const users = await jira(`/user/search?query=${encodeURIComponent(value)}&maxResults=1`);
+  const user = (users ?? [])[0];
+
+  if (!user) {
+    throw new Error(
+      `No he encontrado a "${value}". Comprueba el email o pásame su accountId.`
+    );
+  }
+
+  return { accountId: user.accountId, displayName: user.displayName };
 };
 
 /**
@@ -224,29 +252,38 @@ const main = async () => {
   }
 
   const projectKey = args[0].toUpperCase();
+  const assigneeArg = process.argv
+    .find((arg) => arg.startsWith('--assignee='))
+    ?.split('=')[1];
+
+  const target = assigneeArg
+    ? await resolveAssignee(assigneeArg)
+    : { accountId: me.accountId, displayName: me.displayName };
+
   const issueType = await pickIssueType(projectKey);
-  console.log(`Proyecto ${projectKey}, tipo de issue: ${issueType.name}\n`);
+  console.log(`Proyecto ${projectKey}, tipo de issue: ${issueType.name}`);
+  console.log(`Los issues se asignarán a ${target.displayName}.\n`);
 
   console.log('Creando issues abiertos…');
   const first = await createIssue({
     projectKey,
     issueTypeId: issueType.id,
     summary: `${PREFIX} Preparar el traspaso de la release 2.0`,
-    accountId: me.accountId,
+    accountId: target.accountId,
     dueDate: inDays(3),
   });
   const second = await createIssue({
     projectKey,
     issueTypeId: issueType.id,
     summary: `${PREFIX} Revisar la propuesta de compliance`,
-    accountId: me.accountId,
+    accountId: target.accountId,
     dueDate: inDays(7),
   });
   const third = await createIssue({
     projectKey,
     issueTypeId: issueType.id,
     summary: `${PREFIX} Cerrar incidencias del sprint anterior`,
-    accountId: me.accountId,
+    accountId: target.accountId,
     dueDate: inDays(10),
   });
 
@@ -264,12 +301,12 @@ const main = async () => {
     projectKey,
     issueTypeId: issueType.id,
     summary: `${PREFIX} Documentar el proceso de release`,
-    accountId: me.accountId,
+    accountId: target.accountId,
   });
   const wasClosed = await closeIssue(closed);
 
   console.log('\nListo. Issues creados:');
-  console.log(`  ${first}   abierto  → tu issue principal (bloquea a ${blocked})`);
+  console.log(`  ${first}   abierto  → el issue principal (bloquea a ${blocked})`);
   console.log(`  ${second}  abierto`);
   console.log(`  ${third}   abierto`);
   console.log(`  ${blocked}  abierto, bloqueado por ${first}`);
@@ -278,7 +315,9 @@ const main = async () => {
   );
 
   console.log('\nPara la demo con esta app:');
-  console.log(`  1. Simula tu ausencia con un rango que incluya HOY (${inDays(0)}).`);
+  console.log(
+    `  1. Simula la ausencia de ${target.displayName} con un rango que incluya HOY (${inDays(0)}).`
+  );
   console.log('  2. Deberías ver 3 issues sin responsable y 1 dependencia bloqueada.');
   console.log('  3. Traspasa los issues y revisa la página creada en Confluence.');
   console.log('  4. Abre el "resumen al volver" con el mismo rango.\n');

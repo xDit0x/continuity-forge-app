@@ -31,24 +31,33 @@ export const returnSummary = async (req) => {
   const { assignee, from, to } = payload;
   const absentDays = countDaysInclusive(from, to);
 
-  let impact;
-  let completedWhileAway;
+  // Both lookups are independent, so they run together to stay inside the
+  // function time budget (the LLM call comes after).
+  const [impactResult, completedResult] = await Promise.allSettled([
+    getAbsenceImpact({ assignee, includeLinks: false }),
+    getCompletedDuringAbsence({ assignee, from, to }),
+  ]);
 
-  try {
-    // Both lookups are independent: run them together to stay inside the
-    // function time budget (the LLM call comes after).
-    [impact, completedWhileAway] = await Promise.all([
-      getAbsenceImpact({ assignee }),
-      getCompletedDuringAbsence({ assignee, from, to }),
-    ]);
-  } catch (err) {
-    console.error('[returnSummary] Jira lookup failed:', err?.message);
+  if (impactResult.status === 'rejected') {
+    console.error('[returnSummary] issue lookup failed:', impactResult.reason?.message);
     throw new Error(
       'No se pudo leer Jira. Comprueba que la app está instalada y que tienes permisos en el proyecto.'
     );
   }
 
-  const openIssues = impact.affectedIssues;
+  const openIssues = impactResult.value.affectedIssues;
+
+  // Secondary data. If this query fails, the screen is still useful with the
+  // open issues and the template summary, so we degrade instead of failing.
+  if (completedResult.status === 'rejected') {
+    console.error(
+      '[returnSummary] completed lookup failed:',
+      completedResult.reason?.message
+    );
+  }
+
+  const completedWhileAway =
+    completedResult.status === 'fulfilled' ? completedResult.value : [];
 
   const explanation = await generateReturnSummary({
     absentDays,

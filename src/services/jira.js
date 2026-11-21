@@ -82,10 +82,13 @@ const projectKeyOf = (issueKey) => String(issueKey).split('-')[0] ?? '';
  * Uses `api.asUser()` on purpose: the call runs with the permissions of the
  * person using the app, so we never leak issues the user cannot see.
  *
- * @param {{ assignee: string }} params
+ * @param {{ assignee: string, includeLinks?: boolean }} params
+ *   `includeLinks` defaults to true. Pass false when the caller only needs the
+ *   issue list (the return summary does): it drops `issuelinks` from the
+ *   response, which is the heaviest field for people with many issues.
  * @returns {Promise<{ affectedIssues: import('../types/contracts').AffectedIssue[], blockedIssues: import('../types/contracts').BlockedIssue[] }>}
  */
-export const getAbsenceImpact = async ({ assignee }) => {
+export const getAbsenceImpact = async ({ assignee, includeLinks = true }) => {
   const accountId = toJqlLiteral(assignee);
 
   // Only open work matters for a handover: issues already Done need no owner.
@@ -95,6 +98,8 @@ export const getAbsenceImpact = async ({ assignee }) => {
   // (we saw 100 "Completado" issues come back this way).
   const jql =
     `assignee = "${accountId}" AND statusCategory != "Done" ORDER BY duedate ASC`;
+
+  const fields = includeLinks ? SEARCH_FIELDS : ['summary', 'status', 'duedate'];
 
   console.log(`[jira] searching open issues for ${accountId}`);
 
@@ -116,7 +121,7 @@ export const getAbsenceImpact = async ({ assignee }) => {
       },
       body: JSON.stringify({
         jql,
-        fields: SEARCH_FIELDS,
+        fields,
         maxResults: MAX_ISSUES,
         ...(nextPageToken ? { nextPageToken } : {}),
       }),
@@ -170,28 +175,32 @@ export const getAbsenceImpact = async ({ assignee }) => {
    */
   const blockedByKey = new Map();
 
-  for (const issue of openIssues) {
-    for (const link of issue.fields?.issuelinks ?? []) {
-      if (!isBlocksLink(link) || !link.outwardIssue) {
-        continue;
-      }
-
-      const blockedKey = link.outwardIssue.key;
-      const existing = blockedByKey.get(blockedKey);
-
-      if (existing) {
-        if (!existing.blockedBy.includes(issue.key)) {
-          existing.blockedBy.push(issue.key);
+  // Skipped when the caller does not need links: it saves a heavy field and
+  // the loop below has nothing to read.
+  if (includeLinks) {
+    for (const issue of openIssues) {
+      for (const link of issue.fields?.issuelinks ?? []) {
+        if (!isBlocksLink(link) || !link.outwardIssue) {
+          continue;
         }
-        continue;
-      }
 
-      blockedByKey.set(blockedKey, {
-        key: blockedKey,
-        summary: link.outwardIssue.fields?.summary ?? '',
-        blockedBy: [issue.key],
-        team: projectKeyOf(blockedKey),
-      });
+        const blockedKey = link.outwardIssue.key;
+        const existing = blockedByKey.get(blockedKey);
+
+        if (existing) {
+          if (!existing.blockedBy.includes(issue.key)) {
+            existing.blockedBy.push(issue.key);
+          }
+          continue;
+        }
+
+        blockedByKey.set(blockedKey, {
+          key: blockedKey,
+          summary: link.outwardIssue.fields?.summary ?? '',
+          blockedBy: [issue.key],
+          team: projectKeyOf(blockedKey),
+        });
+      }
     }
   }
 
