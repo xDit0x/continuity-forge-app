@@ -5,6 +5,7 @@ import {
   DatePicker,
   DynamicTable,
   Heading,
+  Inline,
   Lozenge,
   SectionMessage,
   Spinner,
@@ -26,6 +27,16 @@ const RISK_APPEARANCE = {
   low: 'success',
   medium: 'moved',
   high: 'removed',
+};
+
+/**
+ * SectionMessage appearance for the explanation panel, per risk level.
+ * Same traffic-light idea as the lozenge, but for a whole block.
+ */
+const RISK_PANEL = {
+  low: 'success',
+  medium: 'warning',
+  high: 'error',
 };
 
 const RISK_LABEL = {
@@ -51,7 +62,44 @@ const headWith = (labels) => ({
 });
 
 const AFFECTED_HEAD = headWith(['Issue', 'Resumen', 'Estado', 'Vencimiento']);
-const BLOCKED_HEAD = headWith(['Issue', 'Resumen', 'Equipo', 'Bloqueado por']);
+/** Blocked issues are grouped by team, so the team column is not repeated. */
+const TEAM_BLOCKED_HEAD = headWith(['Issue', 'Resumen', 'Bloqueado por']);
+
+/**
+ * Groups blocked issues by owning team, biggest team first.
+ *
+ * @param {import('../../types/contracts').BlockedIssue[]} issues
+ * @returns {{ team: string, issues: import('../../types/contracts').BlockedIssue[] }[]}
+ */
+const groupByTeam = (issues) => {
+  const groups = new Map();
+  for (const issue of issues) {
+    const team = issue.team || 'Sin equipo';
+    if (!groups.has(team)) {
+      groups.set(team, []);
+    }
+    groups.get(team).push(issue);
+  }
+  return Array.from(groups, ([team, items]) => ({ team, issues: items })).sort(
+    (a, b) => b.issues.length - a.issues.length
+  );
+};
+
+/**
+ * Rows for one team table (no team column).
+ *
+ * @param {import('../../types/contracts').BlockedIssue[]} issues
+ */
+const teamBlockedRows = (issues) =>
+  issues.map((issue) => ({
+    key: issue.key,
+    cells: [
+      { key: 'key', content: issue.key },
+      { key: 'summary', content: issue.summary },
+      { key: 'blockedBy', content: issue.blockedBy.join(', ') },
+    ],
+  }));
+
 
 /**
  * Builds the DynamicTable rows for the affected issues.
@@ -66,22 +114,6 @@ const affectedRows = (issues) =>
       { key: 'summary', content: issue.summary },
       { key: 'status', content: issue.status },
       { key: 'dueDate', content: issue.dueDate || 'Sin fecha' },
-    ],
-  }));
-
-/**
- * Builds the DynamicTable rows for the blocked issues.
- *
- * @param {import('../../types/contracts').BlockedIssue[]} issues
- */
-const blockedRows = (issues) =>
-  issues.map((issue) => ({
-    key: issue.key,
-    cells: [
-      { key: 'key', content: issue.key },
-      { key: 'summary', content: issue.summary },
-      { key: 'team', content: issue.team },
-      { key: 'blockedBy', content: issue.blockedBy.join(', ') },
     ],
   }));
 
@@ -190,11 +222,29 @@ const SimulateForm = () => {
 
       {result ? (
         <Stack space="space.200">
-          <Lozenge appearance={RISK_APPEARANCE[result.riskLevel] ?? 'default'}>
-            {RISK_LABEL[result.riskLevel] ?? result.riskLevel}
-          </Lozenge>
-
-          <Text>{result.explanation}</Text>
+          {/*
+            Summary panel: the colour carries the risk, the lozenges give the
+            three numbers at a glance and the text is the LLM explanation.
+          */}
+          <SectionMessage
+            appearance={RISK_PANEL[result.riskLevel] ?? 'information'}
+            title={RISK_LABEL[result.riskLevel] ?? result.riskLevel}
+          >
+            <Stack space="space.150">
+              <Inline space="space.100" shouldWrap>
+                <Lozenge appearance={RISK_APPEARANCE[result.riskLevel] ?? 'default'}>
+                  {`${result.affectedIssues.length} sin responsable`}
+                </Lozenge>
+                <Lozenge appearance="default">
+                  {`${result.blockedIssues.length} bloqueos cross-team`}
+                </Lozenge>
+                <Lozenge appearance="default">
+                  {`${groupByTeam(result.blockedIssues).length} equipo(s) afectado(s)`}
+                </Lozenge>
+              </Inline>
+              <Text>{result.explanation}</Text>
+            </Stack>
+          </SectionMessage>
 
           {result.affectedIssues.length === 0 ? (
             <SectionMessage appearance="information" title="Sin issues afectados">
@@ -222,12 +272,19 @@ const SimulateForm = () => {
               <Heading size="small">
                 Dependencias bloqueadas ({result.blockedIssues.length})
               </Heading>
-              <DynamicTable
-                head={BLOCKED_HEAD}
-                rows={blockedRows(result.blockedIssues)}
-                rowsPerPage={10}
-                isFixedSize
-              />
+              {groupByTeam(result.blockedIssues).map((group) => (
+                <Stack key={group.team} space="space.050">
+                  <Heading size="xsmall">
+                    {`Equipo ${group.team} (${group.issues.length})`}
+                  </Heading>
+                  <DynamicTable
+                    head={TEAM_BLOCKED_HEAD}
+                    rows={teamBlockedRows(group.issues)}
+                    rowsPerPage={5}
+                    isFixedSize
+                  />
+                </Stack>
+              ))}
             </>
           ) : null}
 
