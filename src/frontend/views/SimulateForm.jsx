@@ -310,7 +310,7 @@ const SimulateForm = () => {
               key={`assignee-${formKey}`}
               name="assignee"
               label="Absent person"
-              placeholder="Busca por nombre o email"
+              placeholder="Search by name or email"
               isRequired
               onChange={(user) => setAssignee(user?.id ?? '')}
             />
