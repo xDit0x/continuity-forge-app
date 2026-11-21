@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { nextDay } from '../utils/dates';
 
 /**
  * Maximum number of issues we are willing to read per simulation.
@@ -81,10 +82,13 @@ const projectKeyOf = (issueKey) => String(issueKey).split('-')[0] ?? '';
  * Uses `api.asUser()` on purpose: the call runs with the permissions of the
  * person using the app, so we never leak issues the user cannot see.
  *
- * @param {{ assignee: string }} params
+ * @param {{ assignee: string, includeLinks?: boolean }} params
+ *   `includeLinks` defaults to true. Pass false when the caller only needs the
+ *   issue list (the return summary does): it drops `issuelinks` from the
+ *   response, which is the heaviest field for people with many issues.
  * @returns {Promise<{ affectedIssues: import('../types/contracts').AffectedIssue[], blockedIssues: import('../types/contracts').BlockedIssue[] }>}
  */
-export const getAbsenceImpact = async ({ assignee }) => {
+export const getAbsenceImpact = async ({ assignee, includeLinks = true }) => {
   const accountId = toJqlLiteral(assignee);
 
   // Only open work matters for a handover: issues already Done need no owner.
@@ -94,6 +98,8 @@ export const getAbsenceImpact = async ({ assignee }) => {
   // (we saw 100 "Completado" issues come back this way).
   const jql =
     `assignee = "${accountId}" AND statusCategory != "Done" ORDER BY duedate ASC`;
+
+  const fields = includeLinks ? SEARCH_FIELDS : ['summary', 'status', 'duedate'];
 
   console.log(`[jira] searching open issues for ${accountId}`);
 
@@ -115,7 +121,7 @@ export const getAbsenceImpact = async ({ assignee }) => {
       },
       body: JSON.stringify({
         jql,
-        fields: SEARCH_FIELDS,
+        fields,
         maxResults: MAX_ISSUES,
         ...(nextPageToken ? { nextPageToken } : {}),
       }),
@@ -169,28 +175,32 @@ export const getAbsenceImpact = async ({ assignee }) => {
    */
   const blockedByKey = new Map();
 
-  for (const issue of openIssues) {
-    for (const link of issue.fields?.issuelinks ?? []) {
-      if (!isBlocksLink(link) || !link.outwardIssue) {
-        continue;
-      }
-
-      const blockedKey = link.outwardIssue.key;
-      const existing = blockedByKey.get(blockedKey);
-
-      if (existing) {
-        if (!existing.blockedBy.includes(issue.key)) {
-          existing.blockedBy.push(issue.key);
+  // Skipped when the caller does not need links: it saves a heavy field and
+  // the loop below has nothing to read.
+  if (includeLinks) {
+    for (const issue of openIssues) {
+      for (const link of issue.fields?.issuelinks ?? []) {
+        if (!isBlocksLink(link) || !link.outwardIssue) {
+          continue;
         }
-        continue;
-      }
 
-      blockedByKey.set(blockedKey, {
-        key: blockedKey,
-        summary: link.outwardIssue.fields?.summary ?? '',
-        blockedBy: [issue.key],
-        team: projectKeyOf(blockedKey),
-      });
+        const blockedKey = link.outwardIssue.key;
+        const existing = blockedByKey.get(blockedKey);
+
+        if (existing) {
+          if (!existing.blockedBy.includes(issue.key)) {
+            existing.blockedBy.push(issue.key);
+          }
+          continue;
+        }
+
+        blockedByKey.set(blockedKey, {
+          key: blockedKey,
+          summary: link.outwardIssue.fields?.summary ?? '',
+          blockedBy: [issue.key],
+          team: projectKeyOf(blockedKey),
+        });
+      }
     }
   }
 
@@ -200,6 +210,56 @@ export const getAbsenceImpact = async ({ assignee }) => {
     affectedIssues,
     blockedIssues: Array.from(blockedByKey.values()),
   };
+};
+
+/**
+ * Issues that were completed while the person was away.
+ *
+ * Reads Jira with the absence window as an `updated` range. We ask for Done
+ * issues only, then filter again in code: the same "JQL said Done but returned
+ * finished issues anyway" problem bit us before, and here the direction of the
+ * filter matters (we want exactly the finished ones).
+ *
+ * @param {{ assignee: string, from: string, to: string }} params
+ * @returns {Promise<import('../types/contracts').AffectedIssue[]>} Completed issues.
+ */
+export const getCompletedDuringAbsence = async ({ assignee, from, to }) => {
+  const accountId = toJqlLiteral(assignee);
+
+  const jql =
+    `assignee = "${accountId}" AND statusCategory = "Done" ` +
+    `AND updated >= "${from}" AND updated < "${nextDay(to)}" ORDER BY updated DESC`;
+
+  console.log(`[jira] searching issues completed between ${from} and ${to}`);
+
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jql,
+      fields: ['summary', 'status', 'duedate'],
+      maxResults: MAX_ISSUES,
+    }),
+  });
+
+  if (!response.ok) {
+    console.error(`[jira] completed search failed with status ${response.status}`);
+    throw new Error(`Jira search failed (HTTP ${response.status}).`);
+  }
+
+  const page = await response.json();
+
+  return (page.issues ?? [])
+    .filter(isDone)
+    .map((issue) => ({
+      key: issue.key,
+      summary: issue.fields?.summary ?? '',
+      status: issue.fields?.status?.name ?? 'Unknown',
+      dueDate: issue.fields?.duedate ?? '',
+    }));
 };
 
 /**
@@ -275,6 +335,82 @@ export const getUserDisplayName = async (accountId) => {
     console.error('[jira] user lookup failed:', err?.message);
     return accountId;
   }
+};
+
+/**
+ * Turns a human reference (email or display name) into an Atlassian accountId.
+ *
+ * The MCP actions receive text written by a language model, not an accountId:
+ * "Ada", "ada@empresa.com". Jira's user search is the only reliable way to map
+ * that to an accountId, and it is called with `asUser()` so we only see users
+ * the caller can see.
+ *
+ * Resolution order, deterministic on purpose:
+ * 1. Looks like an accountId already → use it as-is.
+ * 2. Exact email match.
+ * 3. Exact display name, only when it is unique.
+ * 4. Single search result.
+ * 5. Otherwise fail listing candidates: a wrong assignee is worse than an error.
+ *
+ * @param {string} query Email, display name or accountId.
+ * @returns {Promise<string>} Atlassian accountId.
+ */
+export const resolveUserAccountId = async (query) => {
+  const value = String(query ?? '').trim();
+
+  if (!value) {
+    throw new Error('Necesito el email o el nombre de la persona.');
+  }
+
+  // AccountIds are opaque strings (24 hex chars, or "712020:..." for some
+  // tenants). Passing one through avoids a search that cannot match it.
+  if (!value.includes('@') && !value.includes(' ') && /^[0-9a-zA-Z:-]{16,}$/.test(value)) {
+    return value;
+  }
+
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/user/search?query=${value}&maxResults=20`
+  );
+
+  if (!response.ok) {
+    console.error(`[jira] user search failed with status ${response.status}`);
+    throw new Error(`No se pudo buscar a "${value}" en Jira (HTTP ${response.status}).`);
+  }
+
+  const users = (await response.json()) ?? [];
+
+  if (users.length === 0) {
+    throw new Error(
+      `No encuentro a "${value}" en Jira. Prueba con su email exacto o su nombre completo.`
+    );
+  }
+
+  const lower = value.toLowerCase();
+
+  const byEmail = users.find((user) => user.emailAddress?.toLowerCase() === lower);
+  if (byEmail?.accountId) {
+    return byEmail.accountId;
+  }
+
+  const byName = users.filter((user) => user.displayName?.toLowerCase() === lower);
+  if (byName.length === 1 && byName[0].accountId) {
+    return byName[0].accountId;
+  }
+
+  if (users.length === 1 && users[0].accountId) {
+    return users[0].accountId;
+  }
+
+  // Several people match: list a few so the caller can pick an email.
+  const candidates = users
+    .slice(0, 5)
+    .map((user) => user.emailAddress ?? user.displayName)
+    .filter(Boolean)
+    .join(', ');
+
+  throw new Error(
+    `"${value}" coincide con varias personas: ${candidates}. Repite la petición usando el email exacto.`
+  );
 };
 
 /**

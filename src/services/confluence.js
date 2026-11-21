@@ -31,16 +31,60 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;');
 
 /**
- * Finds a space where the current user can create pages.
+ * Space configured by the deployment, if any.
  *
- * For the hackathon demo we do not ask for configuration: we take the first
- * global space visible to the user. A real deployment would store the space in
- * Forge storage from a settings screen (week 3 frontend task for B).
+ * Read from a manifest environment variable so ops can pin the handover space
+ * without a code change. Empty means "discover one at runtime".
  *
- * @param {string} [preferredKey] Space key to use when present and visible.
+ * @returns {string | null} Space key in upper case, or null when unset.
+ */
+const configuredSpaceKey = () => {
+  const value = (process.env.CONFLUENCE_SPACE_KEY ?? '').trim().toUpperCase();
+  return value || null;
+};
+
+/**
+ * Finds the space where the page will be created.
+ *
+ * If a space is configured (argument or `CONFLUENCE_SPACE_KEY`), it is used
+ * strictly: an unknown key throws instead of silently writing to another space.
+ * Otherwise we fall back to the first global space visible to the user, which is
+ * good enough for a demo. A real deployment would store this in Forge storage
+ * from a settings screen (week 3 frontend task for B).
+ *
+ * @param {string} [preferredKey] Space key passed by the caller.
  * @returns {Promise<{ id: string, key: string }>} Space chosen for the page.
  */
 export const findSpace = async (preferredKey) => {
+  const explicitKey = (preferredKey || configuredSpaceKey())?.trim() ?? '';
+
+  if (explicitKey) {
+    // Look the space up by key: no need to page through every space in the site.
+    const response = await api.asUser().requestConfluence(
+      route`/wiki/api/v2/spaces?keys=${explicitKey}&limit=10`
+    );
+
+    if (!response.ok) {
+      console.error(`[confluence] space lookup failed with status ${response.status}`);
+      throw new Error(
+        `No se pudo leer Confluence (HTTP ${response.status}). Comprueba que la app está instalada en Confluence y que tienes acceso a algún espacio.`
+      );
+    }
+
+    const page = await response.json();
+    const match = (page.results ?? []).find(
+      (space) => String(space.key).toUpperCase() === explicitKey.toUpperCase()
+    );
+
+    if (!match) {
+      throw new Error(
+        `El espacio de Confluence "${explicitKey}" no existe o no tienes acceso a él.`
+      );
+    }
+
+    return { id: String(match.id), key: match.key };
+  }
+
   const response = await api.asUser().requestConfluence(
     route`/wiki/api/v2/spaces?limit=50&type=global`
   );
@@ -54,8 +98,8 @@ export const findSpace = async (preferredKey) => {
 
   const page = await response.json();
   const spaces = page.results ?? [];
-  const preferred = spaces.find((space) => space.key === preferredKey);
-  const chosen = preferred ?? spaces[0];
+  // No configured key: the first global space is the demo default.
+  const chosen = spaces[0];
 
   if (!chosen) {
     throw new Error('No hay ningún espacio de Confluence visible para crear el traspaso.');
@@ -84,33 +128,40 @@ const pageUrlOf = (created, siteUrl) => {
 /**
  * Builds the storage-format body of the handover page.
  *
- * Kept as a pure function so it is trivial to change the page layout without
- * touching the network code.
+ * Grouped by new owner: with a per-issue handover, "who owns what" is the first
+ * thing the person receiving the work needs to see.
  *
  * @param {object} params
- * @param {string} params.assigneeName Display name of the new owner.
+ * @param {{ name: string, keys: string[] }[]} params.groups Issues grouped by owner.
  * @param {{ key: string, note: string }[]} params.notes Notes per issue.
  * @param {string} params.siteUrl Base URL used for issue links.
  * @returns {string} Confluence storage HTML.
  */
-const buildStorageBody = ({ assigneeName, notes, siteUrl }) => {
-  const items = notes
-    .map(({ key, note }) => {
-      // With no site URL we still render the key, just without a link.
-      const label = escapeHtml(key);
-      const issue = siteUrl
-        ? `<a href="${siteUrl}/browse/${label}">${label}</a>`
-        : `<strong>${label}</strong>`;
+const buildStorageBody = ({ groups, notes, siteUrl }) => {
+  const noteByKey = new Map(notes.map((item) => [item.key, item.note]));
 
-      return `<li><p>${issue}: ${escapeHtml(note)}</p></li>`;
+  const sections = groups
+    .map(({ name, keys }) => {
+      const items = keys
+        .map((key) => {
+          // With no site URL we still render the key, just without a link.
+          const label = escapeHtml(key);
+          const issue = siteUrl
+            ? `<a href="${siteUrl}/browse/${label}">${label}</a>`
+            : `<strong>${label}</strong>`;
+
+          return `<li><p>${issue}: ${escapeHtml(noteByKey.get(key) ?? '')}</p></li>`;
+        })
+        .join('');
+
+      return `<h3>${escapeHtml(name)}</h3><ul>${items}</ul>`;
     })
     .join('');
 
   return [
     '<h2>Traspaso de trabajo</h2>',
-    `<p>Nuevo responsable: <strong>${escapeHtml(assigneeName)}</strong>.</p>`,
     '<p>Issues reasignados y contexto para retomarlos:</p>',
-    `<ul>${items}</ul>`,
+    sections,
     '<p><em>Generado por Continuity a partir de la simulación de ausencia.</em></p>',
   ].join('');
 };
@@ -120,13 +171,13 @@ const buildStorageBody = ({ assigneeName, notes, siteUrl }) => {
  *
  * @param {object} params
  * @param {string} params.title        Page title.
- * @param {string} params.assigneeName Display name of the new owner.
+ * @param {{ name: string, keys: string[] }[]} params.groups Issues grouped by owner.
  * @param {{ key: string, note: string }[]} params.notes Notes per issue.
  * @param {string} params.siteUrl      Base URL of the Atlassian site.
  * @param {string} [params.spaceKey]   Preferred space (falls back to discovery).
  * @returns {Promise<{ url: string, spaceKey: string }>} Created page location.
  */
-export const createHandoverPage = async ({ title, assigneeName, notes, siteUrl, spaceKey }) => {
+export const createHandoverPage = async ({ title, groups, notes, siteUrl, spaceKey }) => {
   const space = await findSpace(spaceKey);
 
   const response = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
@@ -141,7 +192,7 @@ export const createHandoverPage = async ({ title, assigneeName, notes, siteUrl, 
       title,
       body: {
         representation: 'storage',
-        value: buildStorageBody({ assigneeName, notes, siteUrl }),
+        value: buildStorageBody({ groups, notes, siteUrl }),
       },
     }),
   });

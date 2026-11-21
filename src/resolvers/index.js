@@ -1,5 +1,6 @@
 import Resolver from '@forge/resolver';
 import { handover } from './handover';
+import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
 
 const resolver = new Resolver();
@@ -11,5 +12,9 @@ resolver.define('simulate', simulateAbsence);
 // Week 3 endpoint: reassigns the selected issues and creates the Confluence
 // handover page. Same frozen-contract discipline as `simulate`.
 resolver.define('handover', handover);
+
+// Week 4 endpoint for B's "welcome back" screen: what is waiting for you and
+// what got finished while you were away.
+resolver.define('returnSummary', returnSummary);
 
 export const handler = resolver.getDefinitions();

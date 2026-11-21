@@ -6,7 +6,8 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "lint": "eslint src --ext .js,.jsx"
+    "lint": "eslint src --ext .js,.jsx",
+    "seed": "node scripts/seed-demo.mjs"
   },
   "devDependencies": {
     "eslint": "^8.56.0",

@@ -73,11 +73,30 @@ export const RISK_LEVELS = Object.freeze({
  */
 
 /**
+ * One issue and the person who receives it.
+ *
+ * Used by `HandoverRequest.assignments` so a handover can split the work:
+ * backend issues to one person, compliance issues to another.
+ *
+ * @typedef {object} HandoverAssignment
+ * @property {string} key      Issue key, for example "CONT-101".
+ * @property {string} assignee Atlassian accountId of the new owner for that issue.
+ */
+
+/**
  * Input of the `handover` resolver.
  *
+ * Two accepted shapes:
+ * - `assignments`: one owner per issue (preferred, week 4).
+ * - `issueKeys` + `assignee`: everyone goes to the same person (the week 3
+ *   shape, still supported so the current UI keeps working while B migrates).
+ *
+ * When both are present, `assignments` wins.
+ *
  * @typedef {object} HandoverRequest
- * @property {string[]} issueKeys  Issues to reassign.
- * @property {string}   assignee   Atlassian accountId of the new owner.
+ * @property {HandoverAssignment[]} [assignments] One owner per issue.
+ * @property {string[]}             [issueKeys]   Issues to reassign (legacy).
+ * @property {string}               [assignee]    Single new owner (legacy).
  */
 
 /**
@@ -87,6 +106,31 @@ export const RISK_LEVELS = Object.freeze({
  * @property {{ key: string, to: string }[]} reassigned        Issues already reassigned.
  * @property {string}                        confluencePageUrl Public URL of the handover page.
  * @property {{ key: string, note: string }[]} notes           Per-issue context note.
+ */
+
+/**
+ * Input of the `returnSummary` resolver (week 4).
+ *
+ * Same shape as `SimulateRequest` on purpose: B can reuse the user picker and
+ * the two date pickers instead of building a second form.
+ *
+ * @typedef {object} ReturnSummaryRequest
+ * @property {string} assignee Atlassian accountId of the person coming back.
+ * @property {string} from     First day of the absence, ISO-8601 (YYYY-MM-DD).
+ * @property {string} to       Last day of the absence, ISO-8601 (YYYY-MM-DD).
+ */
+
+/**
+ * Output of the `returnSummary` resolver (week 4).
+ *
+ * Answers "what happened while I was away?": what is waiting for you, what got
+ * finished without you, and a two-sentence summary written by the LLM.
+ *
+ * @typedef {object} ReturnSummaryResponse
+ * @property {number}          absentDays           Days covered by the absence.
+ * @property {AffectedIssue[]} openIssues           Open issues assigned to you right now.
+ * @property {AffectedIssue[]} completedWhileAway   Issues finished during the absence.
+ * @property {string}          explanation          Human readable summary.
  */
 
 // Re-exported for convenience so consumers can import types and values from
