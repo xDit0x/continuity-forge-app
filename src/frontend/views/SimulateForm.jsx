@@ -265,7 +265,7 @@ const SimulateForm = ({ readOnly = false }) => {
       setSimulatedRange({ from, to, assignee });
       setResult(response);
     } catch (err) {
-      setError(err?.message || 'Could not complete the simulation.');
+      setError(err?.message || 'Could not analyse this absence.');
     } finally {
       setIsLoading(false);
     }
@@ -313,7 +313,7 @@ const SimulateForm = ({ readOnly = false }) => {
     : [
         {
           id: 'simulate',
-          label: 'Simulate',
+          label: 'Absence',
           percentageComplete: result ? 100 : 0,
           status: result ? 'visited' : 'current',
         },
@@ -341,6 +341,11 @@ const SimulateForm = ({ readOnly = false }) => {
   const maxTeamCount = Math.max(1, ...chartData.map((item) => item.count));
   // Defensive fallback: never read `.from` on null, even for one render.
   const range = simulatedRange ?? { from, to };
+
+  // The real tab must never mention simulations: its wording always talks
+  // about analysing and planning a real absence.
+  const idleActionLabel = readOnly ? 'Simulate absence' : 'Analyse absence';
+  const loadingActionLabel = readOnly ? 'Simulating…' : 'Analysing…';
 
   return (
     <Box xcss={readOnly ? simulationFrameStyle : undefined}>
@@ -414,20 +419,26 @@ const SimulateForm = ({ readOnly = false }) => {
           </Box>
 
           <Button appearance="primary" onClick={handleSimulate} isDisabled={isLoading}>
-            {isLoading ? 'Simulating…' : 'Simulate absence'}
+            {isLoading ? loadingActionLabel : idleActionLabel}
           </Button>
         </Inline>
       </Box>
 
       {error ? (
-        <SectionMessage appearance="error" title="Could not simulate">
+        <SectionMessage
+          appearance="error"
+          title={readOnly ? 'Could not simulate' : 'Could not analyse the absence'}
+        >
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
 
       {isLoading ? (
         <Inline alignInline="center">
-          <Spinner size="large" label="Analizando el impacto" />
+          <Spinner
+            size="large"
+            label={readOnly ? 'Running the simulation' : 'Analysing the impact'}
+          />
         </Inline>
       ) : null}
 
@@ -435,8 +446,12 @@ const SimulateForm = ({ readOnly = false }) => {
       {!result && !isLoading ? (
         <Box xcss={cardStyle}>
           <EmptyState
-            header="What happens if someone is away?"
-            description="Pick a person and the dates of their absence. Continuity will tell you which work is left without an owner, which teams get blocked, and help you hand it over in one click."
+            header={readOnly ? 'What happens if someone is away?' : "Plan someone's absence"}
+            description={
+              readOnly
+                ? 'Pick a person and the dates of their absence. Continuity will tell you which work is left without an owner, which teams get blocked, and help you hand it over in one click.'
+                : 'Pick a person and the dates of their absence. Continuity will show the work left without an owner and the teams that get blocked, then let you hand it all over in one click and register the absence.'
+            }
             width="wide"
           />
         </Box>
@@ -618,7 +633,7 @@ const SimulateForm = ({ readOnly = false }) => {
 
           <Inline>
             <Button appearance="default" onClick={resetSimulation}>
-              Simulate another absence
+              {readOnly ? 'Simulate another absence' : 'Plan another absence'}
             </Button>
           </Inline>
         </Stack>

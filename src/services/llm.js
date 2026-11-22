@@ -142,7 +142,7 @@ const buildMessages = ({ days, from, to, affectedIssues, blockedIssues, riskLeve
       content: [
         {
           type: 'text',
-          text: `Simulation data:\n${facts.join('\n')}`,
+          text: `Absence data:\n${facts.join('\n')}`,
         },
       ],
     },

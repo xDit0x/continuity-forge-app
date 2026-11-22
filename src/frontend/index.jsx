@@ -15,11 +15,12 @@ import { APP_VERSION } from './version';
 
 /**
  * Dark "chip" shown in place of the simulator button while the simulator is
- * open. UI Kit buttons have no grey appearance, so the active state is drawn
- * with a Box instead. It is not clickable on purpose: it is the current tab.
+ * open. UI Kit buttons have no dark-blue appearance, so the active state is
+ * drawn with a Box instead. It is not clickable on purpose: it is the current
+ * tab. The background is a light/dark hex pair (navy in light mode, sky blue in
+ * dark mode) so the inverse text always keeps a strong contrast.
  */
 const activeSimulationTabStyle = xcss({
-  backgroundColor: 'color.background.neutral.bold',
   borderRadius: 'radius.small',
   paddingBlock: 'space.075',
   paddingInline: 'space.200',
@@ -32,7 +33,7 @@ const activeSimulationTabStyle = xcss({
  * Buttons give the same behaviour and can be styled through `appearance`.
  *
  * The simulator is highlighted at all times so it never looks like a real
- * action: blue while closed, dark grey while open. The two real sections stay
+ * action: blue while closed, darker blue while open. The two real sections stay
  * neutral, with the open one merely outlined (`default`).
  */
 const App = () => {
@@ -53,7 +54,10 @@ const App = () => {
       <Inline alignInline="center" alignBlock="center" shouldWrap space="space.150">
         {/* What-if tool: blue when closed, dark grey while it is the open tab. */}
         {view === 'simulate' ? (
-          <Box xcss={activeSimulationTabStyle}>
+          <Box
+            backgroundColor={{ light: '#123263', dark: '#669DF1' }}
+            xcss={activeSimulationTabStyle}
+          >
             <Inline space="space.075" alignBlock="center">
               <Icon
                 glyph="lightbulb"
