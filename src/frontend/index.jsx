@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Box,
   Button,
   Heading,
+  Icon,
   Inline,
   Stack,
   Text,
@@ -13,14 +14,26 @@ import ReturnSummary from './views/ReturnSummary';
 import { APP_VERSION } from './version';
 
 /**
+ * Dark "chip" shown in place of the simulator button while the simulator is
+ * open. UI Kit buttons have no grey appearance, so the active state is drawn
+ * with a Box instead. It is not clickable on purpose: it is the current tab.
+ */
+const activeSimulationTabStyle = xcss({
+  backgroundColor: 'color.background.neutral.bold',
+  borderRadius: 'radius.small',
+  paddingBlock: 'space.075',
+  paddingInline: 'space.200',
+});
+
+/**
  * App shell: product header + a button-style section switcher.
  *
  * UI Kit's `Tab` does not accept `xcss`, so a native tab cannot be painted.
  * Buttons give the same behaviour and can be styled through `appearance`.
  *
- * The simulator is intentionally always blue (`primary`): it must never look
- * like a real action, even while another section is open. The two real
- * sections stay neutral, with the open one merely outlined (`default`).
+ * The simulator is highlighted at all times so it never looks like a real
+ * action: blue while closed, dark grey while open. The two real sections stay
+ * neutral, with the open one merely outlined (`default`).
  */
 const App = () => {
   const [view, setView] = useState('simulate');
@@ -38,14 +51,30 @@ const App = () => {
       </Inline>
 
       <Inline alignInline="center" alignBlock="center" shouldWrap space="space.150">
-        {/* What-if tool: permanently highlighted so it stands apart. */}
-        <Button
-          appearance="primary"
-          iconBefore="lightbulb"
-          onClick={() => setView('simulate')}
-        >
-          Simulate (what-if)
-        </Button>
+        {/* What-if tool: blue when closed, dark grey while it is the open tab. */}
+        {view === 'simulate' ? (
+          <Box xcss={activeSimulationTabStyle}>
+            <Inline space="space.075" alignBlock="center">
+              <Icon
+                glyph="lightbulb"
+                label=""
+                color="color.icon.inverse"
+                size="small"
+              />
+              <Text color="color.text.inverse" weight="medium">
+                Simulate (what-if)
+              </Text>
+            </Inline>
+          </Box>
+        ) : (
+          <Button
+            appearance="primary"
+            iconBefore="lightbulb"
+            onClick={() => setView('simulate')}
+          >
+            Simulate (what-if)
+          </Button>
+        )}
 
         {/* Real actions: neutral buttons grouped under an explicit label. */}
         <Inline space="space.100" alignBlock="center" shouldWrap>
