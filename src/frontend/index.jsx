@@ -37,7 +37,7 @@ const App = () => {
         </Text>
       </Inline>
 
-      <Inline spread="space-between" alignBlock="center" shouldWrap space="space.200">
+      <Inline alignInline="center" alignBlock="center" shouldWrap space="space.150">
         {/* What-if tool: permanently highlighted so it stands apart. */}
         <Button
           appearance="primary"
