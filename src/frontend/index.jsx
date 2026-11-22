@@ -13,18 +13,15 @@ import ReturnSummary from './views/ReturnSummary';
 import { APP_VERSION } from './version';
 
 /**
- * App shell: product header + a button-style tab bar.
+ * App shell: product header + a button-style section switcher.
  *
- * UI Kit's `Tab` does not accept `xcss`, so the selected tab cannot be given a
- * blue background directly. Using `Button appearance="primary"` for the active
- * section gives the same effect: blue background, white text.
+ * UI Kit's `Tab` does not accept `xcss`, so a native tab cannot be painted.
+ * Buttons give the same behaviour and can be styled through `appearance`.
+ *
+ * The simulator is intentionally always blue (`primary`): it must never look
+ * like a real action, even while another section is open. The two real
+ * sections stay neutral, with the open one merely outlined (`default`).
  */
-const VIEWS = [
-  { id: 'simulate', label: 'Simulate (what-if)' },
-  { id: 'plan', label: 'Plan absence (real)' },
-  { id: 'welcome', label: 'Welcome back' },
-];
-
 const App = () => {
   const [view, setView] = useState('simulate');
 
@@ -40,16 +37,34 @@ const App = () => {
         </Text>
       </Inline>
 
-      <Inline space="space.100" shouldWrap>
-        {VIEWS.map((item) => (
+      <Inline spread="space-between" alignBlock="center" shouldWrap space="space.200">
+        {/* What-if tool: permanently highlighted so it stands apart. */}
+        <Button
+          appearance="primary"
+          iconBefore="lightbulb"
+          onClick={() => setView('simulate')}
+        >
+          Simulate (what-if)
+        </Button>
+
+        {/* Real actions: neutral buttons grouped under an explicit label. */}
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Text size="small" color="color.text.subtle">
+            Real actions:
+          </Text>
           <Button
-            key={item.id}
-            appearance={view === item.id ? 'primary' : 'subtle'}
-            onClick={() => setView(item.id)}
+            appearance={view === 'plan' ? 'default' : 'subtle'}
+            onClick={() => setView('plan')}
           >
-            {item.label}
+            Plan absence
           </Button>
-        ))}
+          <Button
+            appearance={view === 'welcome' ? 'default' : 'subtle'}
+            onClick={() => setView('welcome')}
+          >
+            Welcome back
+          </Button>
+        </Inline>
       </Inline>
 
       <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
