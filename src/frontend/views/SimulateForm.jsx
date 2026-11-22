@@ -71,6 +71,19 @@ const kpiStyle = (borderColor) =>
 /** Form fields inside the search card. */
 const fieldStyle = (minWidth, grow) => xcss({ flexGrow: grow, minWidth });
 
+/**
+ * Frame around the read-only "Simulate (what-if)" tab: a different surface and
+ * an accent border so it is obvious that this view changes nothing.
+ */
+const simulationFrameStyle = xcss({
+  backgroundColor: 'color.background.accent.blue.subtlest',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderColor: 'color.border.accent.blue.subtle',
+  borderRadius: 'radius.large',
+  padding: 'space.300',
+});
+
 /* -------------------------------------------------------------------------- */
 /*  Risk vocabulary                                                           */
 /* -------------------------------------------------------------------------- */
@@ -330,7 +343,17 @@ const SimulateForm = ({ readOnly = false }) => {
   const range = simulatedRange ?? { from, to };
 
   return (
+    <Box xcss={readOnly ? simulationFrameStyle : undefined}>
     <Stack space="space.300">
+      {readOnly ? (
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Lozenge appearance="new">Simulation only</Lozenge>
+          <Text color="color.text.accent.blue.bolder" weight="bold">
+            What-if analysis — nothing is written to Jira or Confluence.
+          </Text>
+        </Inline>
+      ) : null}
+
       {/* ------------------------------ Header ------------------------------ */}
       {/* The product title and version live in the app shell (index.jsx). */}
       <Inline alignInline="end">
@@ -601,6 +624,7 @@ const SimulateForm = ({ readOnly = false }) => {
         </Stack>
       ) : null}
     </Stack>
+    </Box>
   );
 };
 
