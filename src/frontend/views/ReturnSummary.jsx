@@ -68,8 +68,12 @@ const formatDate = (iso) => {
 
 const isOverdue = (iso) => Boolean(iso) && Date.parse(iso) < Date.now();
 
-/** Today as "YYYY-MM-DD", comparable with the ISO dates of the contract. */
-const todayIso = () => new Date().toISOString().slice(0, 10);
+/** Today as "YYYY-MM-DD" in the user's local timezone. */
+const todayIso = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+};
 
 /** Day after an ISO date, i.e. the first day back at work. */
 const dayAfter = (iso) => {
@@ -258,7 +262,7 @@ const ReturnSummary = () => {
             </Button>
           </Inline>
           <Text size="small" color="color.text.subtle">
-            Absences are registered automatically when a handover is confirmed in Plan an absence.
+            Absences are registered automatically when a handover is confirmed in the Plan absence tab.
           </Text>
         </Stack>
       </Box>
@@ -280,7 +284,7 @@ const ReturnSummary = () => {
           {absences.length === 0 ? (
             <EmptyState
               header="No absences registered yet"
-              description="Plan an absence and confirm its handover in the first tab. It will appear here, ready for the day that person comes back."
+              description="Plan an absence and confirm its handover in the Plan absence tab. It will appear here, ready for the day that person comes back."
               width="wide"
             />
           ) : (

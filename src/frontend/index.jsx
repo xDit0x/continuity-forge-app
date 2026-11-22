@@ -35,9 +35,15 @@ const App = () => (
 
     <Tabs id="continuity-main">
       <TabList>
-        <Tab>Plan an absence</Tab>
+        <Tab>Simulate (what-if)</Tab>
+        <Tab>Plan absence (real)</Tab>
         <Tab>Welcome back</Tab>
       </TabList>
+      <TabPanel>
+        <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
+          <SimulateForm readOnly />
+        </Box>
+      </TabPanel>
       <TabPanel>
         <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
           <SimulateForm />

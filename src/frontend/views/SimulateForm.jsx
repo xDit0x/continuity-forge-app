@@ -198,7 +198,10 @@ const Kpi = ({ value, label, borderColor }) => (
  * hand the work over. All data comes from the `simulate` and `handover`
  * resolvers through `invoke()`.
  */
-const SimulateForm = () => {
+const SimulateForm = ({ readOnly = false }) => {
+  // Two instances may be mounted at once (one per top-level tab), so every
+  // id/name is prefixed to avoid duplicate DOM ids.
+  const idPrefix = readOnly ? 'simulate' : 'plan';
   const [assignee, setAssignee] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -278,27 +281,42 @@ const SimulateForm = () => {
     }
   };
 
-  /** Steps of the flow: Simular -> Impacto -> Traspaso. */
-  const steps = [
-    {
-      id: 'simulate',
-      label: 'Simulate',
-      percentageComplete: result ? 100 : 0,
-      status: result ? 'visited' : 'current',
-    },
-    {
-      id: 'impact',
-      label: 'Impact',
-      percentageComplete: isHandedOver ? 100 : 0,
-      status: !result ? 'unvisited' : isHandedOver ? 'visited' : 'current',
-    },
-    {
-      id: 'handover',
-      label: 'Handover',
-      percentageComplete: 0,
-      status: isHandedOver ? 'current' : 'unvisited',
-    },
-  ];
+  /** Steps of the flow. In read-only (simulation) mode there is no handover step. */
+  const steps = readOnly
+    ? [
+        {
+          id: 'simulate',
+          label: 'Simulate',
+          percentageComplete: result ? 100 : 0,
+          status: result ? 'visited' : 'current',
+        },
+        {
+          id: 'impact',
+          label: 'Impact',
+          percentageComplete: 0,
+          status: !result ? 'unvisited' : 'current',
+        },
+      ]
+    : [
+        {
+          id: 'simulate',
+          label: 'Simulate',
+          percentageComplete: result ? 100 : 0,
+          status: result ? 'visited' : 'current',
+        },
+        {
+          id: 'impact',
+          label: 'Impact',
+          percentageComplete: isHandedOver ? 100 : 0,
+          status: !result ? 'unvisited' : isHandedOver ? 'visited' : 'current',
+        },
+        {
+          id: 'handover',
+          label: 'Handover',
+          percentageComplete: 0,
+          status: isHandedOver ? 'current' : 'unvisited',
+        },
+      ];
 
   const teams = result ? groupByTeam(result.blockedIssues) : [];
   const chartData = teams.map((group) => ({
@@ -326,8 +344,8 @@ const SimulateForm = () => {
         <Inline space="space.200" alignBlock="end" shouldWrap>
           <Box xcss={fieldStyle('260px', 2)}>
             <UserPicker
-              key={`assignee-${formKey}`}
-              name="assignee"
+              key={`${idPrefix}-assignee-${formKey}`}
+              name={`${idPrefix}-assignee`}
               label="Absent person"
               placeholder="Search by name or email"
               isRequired
@@ -337,17 +355,17 @@ const SimulateForm = () => {
 
           <Box xcss={fieldStyle('160px', 1)}>
             <Stack space="space.050">
-              <Label labelFor="absence-from">
+              <Label labelFor={`${idPrefix}-absence-from`}>
                 From
                 <RequiredAsterisk />
               </Label>
               <DatePicker
-                id="absence-from"
-                name="from"
+                id={`${idPrefix}-absence-from`}
+                name={`${idPrefix}-from`}
                 value={from}
                 placeholder="First day"
                 dateFormat="DD/MM/YYYY"
-                locale="es-ES"
+                locale="en-GB"
                 onChange={(value) => setFrom(value)}
               />
             </Stack>
@@ -355,17 +373,17 @@ const SimulateForm = () => {
 
           <Box xcss={fieldStyle('160px', 1)}>
             <Stack space="space.050">
-              <Label labelFor="absence-to">
+              <Label labelFor={`${idPrefix}-absence-to`}>
                 To
                 <RequiredAsterisk />
               </Label>
               <DatePicker
-                id="absence-to"
-                name="to"
+                id={`${idPrefix}-absence-to`}
+                name={`${idPrefix}-to`}
                 value={to}
                 placeholder="Last day"
                 dateFormat="DD/MM/YYYY"
-                locale="es-ES"
+                locale="en-GB"
                 minDate={from || undefined}
                 onChange={(value) => setTo(value)}
               />
@@ -496,11 +514,11 @@ const SimulateForm = () => {
 
           {/* Detail in tabs instead of one very long page. */}
           <Box xcss={cardStyle}>
-            <Tabs id="continuity-results">
+            <Tabs id={`${idPrefix}-results`}>
               <TabList>
                 <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
-                <Tab>Handover</Tab>
+                {!readOnly ? <Tab>Handover</Tab> : null}
               </TabList>
 
               <TabPanel>
@@ -543,31 +561,33 @@ const SimulateForm = () => {
                 </Box>
               </TabPanel>
 
-              <TabPanel>
-                <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-                  {result.affectedIssues.length > 0 ? (
-                    // `key` changes with every simulation so the panel starts empty.
-                    <HandoverPanel
-                      key={result.explanation}
-                      issues={result.affectedIssues}
-                      onComplete={handleHandoverDone}
-                    />
-                  ) : (
-                    <Text>Nothing to hand over.</Text>
-                  )}
-                </Box>
-              </TabPanel>
+              {!readOnly ? (
+                <TabPanel>
+                  <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+                    {result.affectedIssues.length > 0 ? (
+                      // `key` changes with every simulation so the panel starts empty.
+                      <HandoverPanel
+                        key={result.explanation}
+                        issues={result.affectedIssues}
+                        onComplete={handleHandoverDone}
+                      />
+                    ) : (
+                      <Text>Nothing to hand over.</Text>
+                    )}
+                  </Box>
+                </TabPanel>
+              ) : null}
             </Tabs>
           </Box>
 
-          {absenceStatus === 'saved' ? (
+          {!readOnly && absenceStatus === 'saved' ? (
             <SectionMessage appearance="success" title="Absence registered">
               <Text>
                 It now appears in the Welcome back tab, ready for the day this person returns.
               </Text>
             </SectionMessage>
           ) : null}
-          {absenceStatus && absenceStatus !== 'saved' ? (
+          {!readOnly && absenceStatus && absenceStatus !== 'saved' ? (
             <SectionMessage appearance="warning" title="Handover done, absence not registered">
               <Text>{absenceStatus}</Text>
             </SectionMessage>
