@@ -3,6 +3,7 @@ import { getAbsences, registerAbsence } from './absences';
 import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
+import { suggestAssignees } from './suggest';
 
 const resolver = new Resolver();
 
@@ -21,6 +22,6 @@ resolver.define('returnSummary', returnSummary);
 // Registered absences (Forge Storage): saved after a confirmed handover and
 // listed by the "Welcome back" screen so nobody types their dates twice.
 resolver.define('registerAbsence', registerAbsence);
-resolver.define('listAbsences', getAbsences);
+resolver.define('suggestAssignees', suggestAssignees);
 
 export const handler = resolver.getDefinitions();

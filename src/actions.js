@@ -19,7 +19,8 @@
 import { handover } from './resolvers/handover';
 import { returnSummary } from './resolvers/returnSummary';
 import { simulateAbsence } from './resolvers/simulate';
-import { resolveUserAccountId } from './services/jira';
+import { suggestAssignees } from './resolvers/suggest';
+import { getIssuesByKeys, resolveUserAccountId } from './services/jira';
 
 /**
  * Base site URL taken from the Jira context Rovo sends with the action.
@@ -134,5 +135,37 @@ export const handoverAction = async (payload = {}, context = {}) => {
   return handover({
     payload: { issueKeys, assignee },
     context: { siteUrl: siteUrlFrom(payload) },
+  });
+};
+
+/**
+ * `suggest-assignees` tool.
+ *
+ * Proposes who should take over a set of issues. Read-only: nothing is
+ * reassigned and no page is created.
+ *
+ * @param {object} payload Rovo inputs.
+ * @param {{ principal?: { accountId?: string } }} [context] Forge function context.
+ * @returns {Promise<{ suggestions: { key: string, assigneeAccountId: string, assigneeName: string, reason: string }[] }>}
+ */
+export const suggestAssigneesAction = async (payload = {}, context = {}) => {
+  console.log(`[mcp] suggest-assignees invoked by ${context?.principal?.accountId ?? 'unknown'}`);
+
+  const issueKeys = parseIssueKeys(payload.issueKeys);
+
+  if (issueKeys.length === 0) {
+    throw new Error('I need at least one issue key, for example "ITO-9632".');
+  }
+
+  const issues = await getIssuesByKeys(issueKeys);
+
+  return suggestAssignees({
+    payload: {
+      issues: issues.map((issue) => ({
+        key: issue.key,
+        summary: issue.summary,
+        team: String(issue.key).split('-')[0],
+      })),
+    },
   });
 };

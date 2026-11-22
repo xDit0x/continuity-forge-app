@@ -86,7 +86,10 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
   const [assignments, setAssignments] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState('');
+  const [suggestMessage, setSuggestMessage] = useState('');
+  const [lastSuggestions, setLastSuggestions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   /** @type {[import('../../types/contracts').HandoverResponse | null, Function]} */
@@ -194,6 +197,71 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
       }
       return next;
     });
+  };
+
+  /** Asks the AI to propose an owner for each issue. */
+  const handleSuggest = async () => {
+    setIsSuggesting(true);
+    setSuggestError('');
+    setSuggestMessage('');
+    setLastSuggestions([]);
+
+    try {
+      const { suggestions } = await invoke('suggestAssignees', {
+        issues: issues.map((issue) => ({
+          key: issue.key,
+          summary: issue.summary,
+          team: String(issue.key).split('-')[0],
+        })),
+      });
+
+      if (!Array.isArray(suggestions) || suggestions.length === 0) {
+        setSuggestError('No suggestions were returned.');
+        return;
+      }
+
+      setLastSuggestions(suggestions);
+
+      // Add suggested receivers that are not already in the list.
+      setReceivers((current) => {
+        const existingIds = new Set(current.map((r) => r.id).filter(Boolean));
+        const newReceivers = [...current];
+        let slot = current.length
+          ? Math.max(...current.map((r) => r.slot)) + 1
+          : 1;
+        for (const suggestion of suggestions) {
+          if (suggestion.assigneeAccountId && !existingIds.has(suggestion.assigneeAccountId)) {
+            existingIds.add(suggestion.assigneeAccountId);
+            newReceivers.push({
+              slot: slot++,
+              id: suggestion.assigneeAccountId,
+              name: suggestion.assigneeName,
+            });
+          }
+        }
+        setNextSlot(slot);
+        return newReceivers;
+      });
+
+      // Assign each issue to its suggested owner.
+      setAssignments((current) => {
+        const next = { ...current };
+        for (const suggestion of suggestions) {
+          if (suggestion.assigneeAccountId) {
+            next[suggestion.key] = suggestion.assigneeAccountId;
+          }
+        }
+        return next;
+      });
+
+      setSuggestMessage(
+        `Suggested owners for ${suggestions.length} issue(s). Review and adjust before confirming.`
+      );
+    } catch (err) {
+      setSuggestError(err?.message || 'Could not get suggestions.');
+    } finally {
+      setIsSuggesting(false);
+    }
   };
 
   /* ------------------------------- Submit ------------------------------- */
@@ -340,6 +408,42 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
             : 'Choose who receives the work and assign each issue to one of them. A handover page will be created in Confluence with the distribution.'}
         </Text>
       </Stack>
+
+      {/* AI suggestion: ask the model to propose an owner per issue. */}
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Button
+          appearance="primary"
+          iconBefore="lightbulb"
+          onClick={handleSuggest}
+          isDisabled={isSuggesting || issues.length === 0}
+        >
+          {isSuggesting ? 'Asking AI…' : 'Suggest assignees with AI'}
+        </Button>
+        {isSuggesting ? <Spinner size="small" label="Thinking" /> : null}
+      </Inline>
+
+      {suggestError ? (
+        <SectionMessage appearance="error" title="Could not suggest">
+          <Text>{suggestError}</Text>
+        </SectionMessage>
+      ) : null}
+
+      {suggestMessage ? (
+        <SectionMessage appearance="success" title="Suggestions applied">
+          <Stack space="space.050">
+            <Text>{suggestMessage}</Text>
+            {lastSuggestions.length > 0 ? (
+              <Stack space="space.025">
+                {lastSuggestions.map((suggestion) => (
+                  <Text key={suggestion.key} size="small">
+                    {`${suggestion.key} → ${suggestion.assigneeName}: ${suggestion.reason}`}
+                  </Text>
+                ))}
+              </Stack>
+            ) : null}
+          </Stack>
+        </SectionMessage>
+      ) : null}
 
       {/* Step 1: receivers. */}
       <Stack space="space.150">

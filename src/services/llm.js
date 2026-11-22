@@ -416,3 +416,122 @@ export const generateReturnSummary = async (params) => {
     return template;
   }
 };
+
+/**
+ * Asks the model to propose a distribution of issues among candidate owners.
+ *
+ * The model only chooses from the candidates we give it (no inventing
+ * people), and returns one suggestion per issue with a short reason. Any
+ * failure falls back to an empty list so the UI can keep the manual flow.
+ *
+ * @param {{ issues: { key: string, summary: string, team: string }[],
+ *           candidates: { accountId: string, displayName: string, emailAddress: string }[] }} params
+ * @returns {Promise<{ key: string, assigneeAccountId: string, assigneeName: string, reason: string }[]>}
+ */
+export const generateAssigneeSuggestions = async ({ issues, candidates }) => {
+  if (!issues?.length || !candidates?.length) {
+    return [];
+  }
+
+  const fallback = issues.map((issue, index) => {
+    const candidate = candidates[index % candidates.length];
+    return {
+      key: issue.key,
+      assigneeAccountId: candidate.accountId,
+      assigneeName: candidate.displayName,
+      reason: 'Suggested automatically (AI unavailable).',
+    };
+  });
+
+  try {
+    const model = await pickModelName();
+    const issueFacts = issues
+      .map((issue) => `${issue.key} | ${issue.summary} | team: ${issue.team || 'none'}`)
+      .join('\n');
+    const candidateFacts = candidates
+      .map((c) => `${c.accountId} | ${c.displayName}${c.emailAddress ? ` <${c.emailAddress}>` : ''}`)
+      .join('\n');
+
+    const response = await chat({
+      model,
+      temperature: 0.2,
+      max_completion_tokens: Math.min(1200, issues.length * 60 + 100),
+      messages: [
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'text',
+              text:
+                'You are a project manager distributing work during an absence. ' +
+                'For every issue, pick ONE candidate owner from the provided list ' +
+                'and give a one-sentence reason (max 15 words). Balance the load ' +
+                'across candidates when possible. Respond ONLY with a valid JSON ' +
+                'array, no markdown, in the form ' +
+                '[{"key":"ABC-1","assigneeAccountId":"...","reason":"..."}]. ' +
+                'Do not invent people: assigneeAccountId must be one of the candidates.',
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `Issues to assign:\n${issueFacts}\n\nCandidates:\n${candidateFacts}`,
+            },
+          ],
+        },
+      ],
+    });
+
+    const cleaned = textFromResponse(response)
+      .replace(/```json/gi, '')
+      .replace(/```/g, '')
+      .trim();
+
+    let parsed = [];
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch (err) {
+      console.error('[llm] suggestions JSON parse failed:', err?.message);
+      return fallback;
+    }
+
+    if (!Array.isArray(parsed)) {
+      return fallback;
+    }
+
+    const byKey = new Map(parsed.map((item) => [item?.key, item]));
+    const nameByAccount = new Map(candidates.map((c) => [c.accountId, c.displayName]));
+
+    console.log(`[llm] assignee suggestions generated with ${model}`);
+
+    return issues.map((issue) => {
+      const item = byKey.get(issue.key);
+      const accountId = item?.assigneeAccountId;
+      if (typeof accountId === 'string' && nameByAccount.has(accountId)) {
+        return {
+          key: issue.key,
+          assigneeAccountId: accountId,
+          assigneeName: nameByAccount.get(accountId),
+          reason:
+            typeof item.reason === 'string' && item.reason.trim()
+              ? item.reason.trim().slice(0, 200)
+              : 'Suggested by AI.',
+        };
+      }
+      // Fall back to the deterministic pick for this issue.
+      const candidate = candidates[issues.indexOf(issue) % candidates.length];
+      return {
+        key: issue.key,
+        assigneeAccountId: candidate.accountId,
+        assigneeName: candidate.displayName,
+        reason: 'Suggested automatically (AI response unusable).',
+      };
+    });
+  } catch (err) {
+    console.error('[llm] suggestions failed, using fallback:', err?.message);
+    return fallback;
+  }
+};

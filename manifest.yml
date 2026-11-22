@@ -24,6 +24,7 @@ modules:
         - simulate-absence
         - create-handover
         - return-summary
+        - suggest-assignees
   action:
     - key: simulate-absence
       name: Simulate absence
@@ -89,6 +90,20 @@ modules:
           type: string
           required: true
           description: ISO 8601 date (YYYY-MM-DD) of the last day of the absence.
+    - key: suggest-assignees
+      name: Suggest assignees
+      function: suggestAssigneesAction
+      actionVerb: GET
+      description: >-
+        Proposes who should take over a set of issues during an absence, based
+        on the assignable users of the affected projects. Read-only: nothing is
+        reassigned and no page is created.
+      inputs:
+        issueKeys:
+          title: Issue keys
+          type: string
+          required: true
+          description: Comma-separated keys, for example "ITO-9632, ITO-9631".
   function:
     - key: resolver
       handler: index.handler
@@ -100,6 +115,8 @@ modules:
       handler: actions.handoverAction
     - key: returnSummaryAction
       handler: actions.returnSummaryAction
+    - key: suggestAssigneesAction
+      handler: actions.suggestAssigneesAction
 # Optional: pin the Confluence space where handover pages are created.
 # Empty = discover the first global space the user can see. Set it with:
 #   forge variables set CONFLUENCE_SPACE_KEY EO -e development

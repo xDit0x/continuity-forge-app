@@ -438,6 +438,36 @@ export const resolveUserAccountId = async (query) => {
  * @param {string} accountId Atlassian accountId of the new owner.
  * @returns {Promise<void>} Resolves when Jira accepted the change.
  */
+export const getAssignableUsers = async (projectKey) => {
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=50`,
+    {
+      headers: { 'Accept-Language': 'en' },
+    }
+  );
+
+  if (!response.ok) {
+    console.error(`[jira] assignable search failed with status ${response.status}`);
+    return [];
+  }
+
+  const users = (await response.json()) ?? [];
+  return users
+    .filter((user) => user?.accountId)
+    .map((user) => ({
+      accountId: user.accountId,
+      displayName: user.displayName ?? user.accountId,
+      emailAddress: user.emailAddress ?? '',
+    }));
+};
+
+/**
+ * Reassigns an issue to a new owner.
+ *
+ * @param {string} issueKey Issue key.
+ * @param {string} accountId Atlassian accountId of the new owner.
+ * @returns {Promise<void>} Resolves when Jira accepted the change.
+ */
 export const reassignIssue = async (issueKey, accountId) => {
   const response = await api.asUser().requestJira(
     route`/rest/api/3/issue/${issueKey}/assignee`,
