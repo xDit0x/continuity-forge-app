@@ -79,9 +79,9 @@ const simulationFrameStyle = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
   borderStyle: 'solid',
   borderWidth: 'border.width',
-  borderColor: 'color.border.accent.blue.subtle',
+  borderColor: 'color.border.accent.gray.subtle',
   borderRadius: 'radius.large',
-  padding: 'space.300',
+  padding: 'space.250',
 });
 
 /* -------------------------------------------------------------------------- */

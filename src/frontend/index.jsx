@@ -1,14 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import ForgeReconciler, {
+  Box,
+  Button,
   Heading,
   Inline,
   Stack,
-  Tab,
-  TabList,
-  TabPanel,
-  Tabs,
   Text,
-  Box,
   xcss,
 } from '@forge/react';
 import SimulateForm from './views/SimulateForm';
@@ -16,47 +13,53 @@ import ReturnSummary from './views/ReturnSummary';
 import { APP_VERSION } from './version';
 
 /**
- * App shell: product header + one tab per flow.
+ * App shell: product header + a button-style tab bar.
  *
- * Tab panels stay mounted when switching (Tabs default), so a simulation in
- * progress is not lost when the user peeks at "Welcome back".
+ * UI Kit's `Tab` does not accept `xcss`, so the selected tab cannot be given a
+ * blue background directly. Using `Button appearance="primary"` for the active
+ * section gives the same effect: blue background, white text.
  */
-const App = () => (
-  <Stack space="space.300">
-    <Inline spread="space-between" alignBlock="end" shouldWrap space="space.200">
-      <Stack space="space.050">
-        <Heading size="large">Continuity</Heading>
-        <Text color="color.text.subtle">Keep things moving when someone is away</Text>
-      </Stack>
-      <Text size="small" color="color.text.subtle">
-        v{APP_VERSION}
-      </Text>
-    </Inline>
+const VIEWS = [
+  { id: 'simulate', label: 'Simulate (what-if)' },
+  { id: 'plan', label: 'Plan absence (real)' },
+  { id: 'welcome', label: 'Welcome back' },
+];
 
-    <Tabs id="continuity-main">
-      <TabList>
-        <Tab>Simulate (what-if)</Tab>
-        <Tab>Plan absence (real)</Tab>
-        <Tab>Welcome back</Tab>
-      </TabList>
-      <TabPanel>
-        <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
-          <SimulateForm readOnly />
-        </Box>
-      </TabPanel>
-      <TabPanel>
-        <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
-          <SimulateForm />
-        </Box>
-      </TabPanel>
-      <TabPanel>
-        <Box xcss={xcss({ paddingTop: 'space.300', width: '100%' })}>
-          <ReturnSummary />
-        </Box>
-      </TabPanel>
-    </Tabs>
-  </Stack>
-);
+const App = () => {
+  const [view, setView] = useState('simulate');
+
+  return (
+    <Stack space="space.300">
+      <Inline spread="space-between" alignBlock="end" shouldWrap space="space.200">
+        <Stack space="space.050">
+          <Heading size="large">Continuity</Heading>
+          <Text color="color.text.subtle">Keep things moving when someone is away</Text>
+        </Stack>
+        <Text size="small" color="color.text.subtle">
+          v{APP_VERSION}
+        </Text>
+      </Inline>
+
+      <Inline space="space.100" shouldWrap>
+        {VIEWS.map((item) => (
+          <Button
+            key={item.id}
+            appearance={view === item.id ? 'primary' : 'subtle'}
+            onClick={() => setView(item.id)}
+          >
+            {item.label}
+          </Button>
+        ))}
+      </Inline>
+
+      <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+        {view === 'simulate' ? <SimulateForm readOnly /> : null}
+        {view === 'plan' ? <SimulateForm /> : null}
+        {view === 'welcome' ? <ReturnSummary /> : null}
+      </Box>
+    </Stack>
+  );
+};
 
 ForgeReconciler.render(
   <React.StrictMode>
