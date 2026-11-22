@@ -227,6 +227,17 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
       group.keys.map((key) => ({ key, assignee: group.id }))
     );
 
+    if (preview) {
+      // Preview only: show the distribution as if it had happened, but never
+      // touch Jira or Confluence.
+      setSentGroups(groups);
+      const previewResponse = { reassigned: assignmentList, confluencePageUrl: '', notes: [] };
+      setResult(previewResponse);
+      onComplete?.(previewResponse);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       // HandoverRequest, `assignments` shape: no other fields.
       const response = await invoke('handover', { assignments: assignmentList });
@@ -258,18 +269,30 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
   if (result) {
     return (
       <Stack space="space.300">
-        <Heading size="medium">Handover completed</Heading>
+        <Heading size="medium">
+          {preview ? 'Handover preview' : 'Handover completed'}
+        </Heading>
         <SectionMessage
-          appearance="success"
-          title={`${result.reassigned.length} issue(s) distributed among ${sentGroups.length} person(s)`}
+          appearance={preview ? 'information' : 'success'}
+          title={
+            preview
+              ? 'Preview of the distribution (no changes were made)'
+              : `${result.reassigned.length} issue(s) distributed among ${sentGroups.length} person(s)`
+          }
         >
           <Stack space="space.100">
-            <Text>The handover page has been created with the distribution and context for each issue.</Text>
-            <Box>
-              <Link href={result.confluencePageUrl} openNewTab>
-                Open the page in Confluence
-              </Link>
-            </Box>
+            <Text>
+              {preview
+                ? 'This is a preview: no issues were reassigned and no Confluence page was created. In a real handover the same distribution would be applied.'
+                : 'The handover page has been created with the distribution and context for each issue.'}
+            </Text>
+            {!preview && result.confluencePageUrl ? (
+              <Box>
+                <Link href={result.confluencePageUrl} openNewTab>
+                  Open the page in Confluence
+                </Link>
+              </Box>
+            ) : null}
           </Stack>
         </SectionMessage>
 
@@ -296,7 +319,7 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
         <Inline>
           <Button appearance="default" onClick={reset}>
-            Do another handover
+            {preview ? 'Preview another distribution' : 'Do another handover'}
           </Button>
         </Inline>
       </Stack>
@@ -308,10 +331,13 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
   return (
     <Stack space="space.300">
       <Stack space="space.100">
-        <Heading size="medium">Distribute the work</Heading>
+        <Heading size="medium">
+          {preview ? 'Distribute the work (preview)' : 'Distribute the work'}
+        </Heading>
         <Text>
-          Choose who receives the work and assign each issue to one of them.
-          A handover page will be created in Confluence with the distribution.
+          {preview
+            ? 'Choose who would receive the work and assign each issue to one of them. This is a preview: nothing is written to Jira or Confluence.'
+            : 'Choose who receives the work and assign each issue to one of them. A handover page will be created in Confluence with the distribution.'}
         </Text>
       </Stack>
 
@@ -435,11 +461,19 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
       <Inline>
         <Button appearance="primary" onClick={openConfirm} isDisabled={isLoading}>
-          {isLoading ? 'Handing over…' : 'Confirm handover'}
+          {isLoading
+            ? preview
+              ? 'Previewing…'
+              : 'Handing over…'
+            : preview
+              ? 'Preview handover'
+              : 'Confirm handover'}
         </Button>
       </Inline>
 
-      {isLoading ? <Spinner size="medium" label="Handing over" /> : null}
+      {isLoading ? (
+        <Spinner size="medium" label={preview ? 'Previewing' : 'Handing over'} />
+      ) : null}
 
       {error ? (
         <SectionMessage appearance="error" title="Could not hand over">
@@ -452,12 +486,16 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
         {isConfirmOpen ? (
           <Modal onClose={() => setIsConfirmOpen(false)}>
             <ModalHeader>
-              <ModalTitle appearance="warning">Confirm the handover?</ModalTitle>
+              <ModalTitle appearance="warning">
+                {preview ? 'Preview the handover?' : 'Confirm the handover?'}
+              </ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
                 <Text>
-                  {`You are about to reassign ${assignedCount} issue(s) among ${groups.length} person(s) and create a handover page in Confluence.`}
+                  {preview
+                    ? `You are about to preview the distribution of ${assignedCount} issue(s) among ${groups.length} person(s). No changes will be made to Jira or Confluence.`
+                    : `You are about to reassign ${assignedCount} issue(s) among ${groups.length} person(s) and create a handover page in Confluence.`}
                 </Text>
                 {groups.map((group) => (
                   <Stack key={group.id} space="space.025">
@@ -472,7 +510,7 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
                 Cancel
               </Button>
               <Button appearance="primary" onClick={handleConfirm}>
-                Yes, hand over
+                {preview ? 'Preview' : 'Yes, hand over'}
               </Button>
             </ModalFooter>
           </Modal>

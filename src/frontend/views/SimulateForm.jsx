@@ -227,6 +227,8 @@ const SimulateForm = ({ readOnly = false }) => {
   const [isLoading, setIsLoading] = useState(false);
   // True once the handover finished: drives step 3 of the progress tracker.
   const [isHandedOver, setIsHandedOver] = useState(false);
+  // True once a preview handover ran (read-only mode only).
+  const [isPreviewed, setIsPreviewed] = useState(false);
   // Result of registering the absence after the handover: 'saved', an error
   // message, or '' while nothing happened yet.
   const [absenceStatus, setAbsenceStatus] = useState('');
@@ -243,6 +245,7 @@ const SimulateForm = ({ readOnly = false }) => {
     setFrom('');
     setTo('');
     setIsHandedOver(false);
+    setIsPreviewed(false);
     setFormKey((key) => key + 1);
   };
 
@@ -277,6 +280,10 @@ const SimulateForm = ({ readOnly = false }) => {
    * a warning.
    */
   const handleHandoverDone = async (response) => {
+    if (readOnly) {
+      setIsPreviewed(true);
+      return;
+    }
     setIsHandedOver(true);
     if (!simulatedRange) {
       return;
@@ -294,7 +301,7 @@ const SimulateForm = ({ readOnly = false }) => {
     }
   };
 
-  /** Steps of the flow. In read-only (simulation) mode there is no handover step. */
+  /** Steps of the flow. Read-only mode adds a preview handover step. */
   const steps = readOnly
     ? [
         {
@@ -306,8 +313,14 @@ const SimulateForm = ({ readOnly = false }) => {
         {
           id: 'impact',
           label: 'Impact',
+          percentageComplete: isPreviewed ? 100 : 0,
+          status: !result ? 'unvisited' : isPreviewed ? 'visited' : 'current',
+        },
+        {
+          id: 'handover',
+          label: 'Handover (preview)',
           percentageComplete: 0,
-          status: !result ? 'unvisited' : 'current',
+          status: isPreviewed ? 'current' : 'unvisited',
         },
       ]
     : [
@@ -556,7 +569,7 @@ const SimulateForm = ({ readOnly = false }) => {
               <TabList>
                 <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
-                {!readOnly ? <Tab>Handover</Tab> : null}
+                <Tab>Handover</Tab>
               </TabList>
 
               <TabPanel>
@@ -599,22 +612,21 @@ const SimulateForm = ({ readOnly = false }) => {
                 </Box>
               </TabPanel>
 
-              {!readOnly ? (
-                <TabPanel>
-                  <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-                    {result.affectedIssues.length > 0 ? (
-                      // `key` changes with every simulation so the panel starts empty.
-                      <HandoverPanel
-                        key={result.explanation}
-                        issues={result.affectedIssues}
-                        onComplete={handleHandoverDone}
-                      />
-                    ) : (
-                      <Text>Nothing to hand over.</Text>
-                    )}
-                  </Box>
-                </TabPanel>
-              ) : null}
+              <TabPanel>
+                <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+                  {result.affectedIssues.length > 0 ? (
+                    // `key` changes with every simulation so the panel starts empty.
+                    <HandoverPanel
+                      key={result.explanation}
+                      issues={result.affectedIssues}
+                      preview={readOnly}
+                      onComplete={handleHandoverDone}
+                    />
+                  ) : (
+                    <Text>Nothing to hand over.</Text>
+                  )}
+                </Box>
+              </TabPanel>
             </Tabs>
           </Box>
 
