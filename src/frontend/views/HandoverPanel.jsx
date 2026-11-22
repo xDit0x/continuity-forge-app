@@ -86,6 +86,7 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
   const [assignments, setAssignments] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [suggestError, setSuggestError] = useState('');
   const [suggestMessage, setSuggestMessage] = useState('');
