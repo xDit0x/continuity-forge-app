@@ -19,13 +19,18 @@ import { APP_VERSION } from './version';
 /**
  * App shell: product header + native tabs.
  *
- * Native tabs give a reliable, visible "selected" state (underline + bold
- * label) for free, which the button-based bar never managed to show. The
- * simulator stays visually distinct through its own blue frame and the
- * "Simulation only" banner rendered inside SimulateForm, plus a Lozenge in
- * its tab label. The two real flows keep plain labels.
+ * The Simulate tab keeps a blue "pill" so it never looks like a real action.
+ * Its shade changes with the selection: a lighter blue while closed and a
+ * darker blue while it is the open tab (the darkest blue token Forge exposes
+ * in light mode). Native tabs still provide the underline/bold selected cue.
  */
 const App = () => {
+  const [selected, setSelected] = useState(0);
+  const simulateBg =
+    selected === 0
+      ? 'color.background.accent.blue.bolder'
+      : 'color.background.accent.blue.subtle';
+
   return (
     <Stack space="space.300">
       <Inline spread="space-between" alignBlock="end" shouldWrap space="space.200">
@@ -38,13 +43,28 @@ const App = () => {
         </Text>
       </Inline>
 
-      <Tabs id="continuity-tabs">
+      <Tabs
+        id="continuity-tabs"
+        selected={selected}
+        onChange={(index) => setSelected(index)}
+      >
         <TabList>
           <Tab>
-            <Inline space="space.075" alignBlock="center">
-              <Text>Simulate</Text>
-              <Lozenge appearance="new">what-if</Lozenge>
-            </Inline>
+            <Box
+              xcss={xcss({
+                backgroundColor: simulateBg,
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Text color="color.text.inverse" weight="medium">
+                  Simulate
+                </Text>
+                <Lozenge appearance="new">what-if</Lozenge>
+              </Inline>
+            </Box>
           </Tab>
           <Tab>Plan absence</Tab>
           <Tab>Welcome back</Tab>
