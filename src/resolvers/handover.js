@@ -108,7 +108,7 @@ const normalizeAssignments = (payload) => {
  * Confluence requires unique titles inside a space, so two handovers on the
  * same day would collide with a date-only title. The time keeps them apart.
  *
- * @returns {string} For example "Traspaso de trabajo — 2026-11-17 14:32".
+ * @returns {string} For example "Work handover — 2026-11-17 14:32".
  */
 const buildTitle = () => {
   const now = new Date();
@@ -208,7 +208,7 @@ export const handover = async (req) => {
   const [notes, nameEntries] = await Promise.all([notesPromise, namesPromise]);
   const nameByAccount = new Map(nameEntries);
 
-  // One section per owner in the page: "quién se queda qué".
+  // One section per owner in the page: who gets what.
   const groups = assignees.map((accountId) => ({
     name: nameByAccount.get(accountId) ?? accountId,
     keys: assignments

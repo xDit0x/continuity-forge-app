@@ -18,7 +18,7 @@ import { RISK_LEVELS } from '../types/contracts';
  */
 const riskFromImpact = (days, affectedCount, blockedCount) => {
   if (affectedCount === 0) {
-    // Sin issues abiertos no hay nada que traspasar: riesgo minimo.
+    // No open issues means nothing to hand over: minimum risk.
     return RISK_LEVELS.LOW;
   }
   if (blockedCount > 0 || affectedCount >= 5 || days >= 10) {

@@ -71,8 +71,10 @@ const selectBoxStyle = xcss({ width: '240px' });
  *   Issues left without an owner, straight from the `simulate` response.
  * @param {(response: import('../../types/contracts').HandoverResponse) => void} [props.onComplete]
  *   Called once the handover succeeded, with the resolver response.
+ * @param {boolean} [props.preview] When true, nothing is written: the
+ *   distribution is shown as a preview only (used by the read-only simulator).
  */
-const HandoverPanel = ({ issues, onComplete }) => {
+const HandoverPanel = ({ issues, onComplete, preview = false }) => {
   /**
    * People who receive work. `slot` is a stable id for each picker row (React
    * key); `id`/`name` stay empty until a person is chosen in that row.

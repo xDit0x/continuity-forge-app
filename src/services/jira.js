@@ -22,15 +22,26 @@ const SEARCH_FIELDS = ['summary', 'status', 'duedate', 'issuelinks'];
 const MAX_PAGES = 5;
 
 /**
- * Tells whether an issue is already finished.
+ * Maps a Jira status to a stable English label.
  *
- * `statusCategory.key` is a stable English value ('new' | 'indeterminate' |
- * 'done') even when the site is in Spanish and the status is called
- * "Completado". Status names are localized; this key is not.
+ * Jira returns status names in the user's (or site's) language, so "Completado"
+ * or "En curso" can reach the UI. The status category key, however, is a
+ * stable English value ('new' | 'indeterminate' | 'done') regardless of
+ * locale, so we render the category instead of the localized name. That keeps
+ * the app in English even on a Spanish site.
  *
  * @param {object} issue Raw issue from the Jira REST API.
- * @returns {boolean} True when the issue is in the Done category.
+ * @returns {string} English status label.
  */
+const englishStatus = (issue) => {
+  const category = issue?.fields?.status?.statusCategory?.key;
+  if (category === 'new') return 'To Do';
+  if (category === 'indeterminate') return 'In Progress';
+  if (category === 'done') return 'Done';
+  return issue?.fields?.status?.name ?? 'Unknown';
+};
+
+/** True when the issue is in the Done category (stable English key). */
 const isDone = (issue) => issue?.fields?.status?.statusCategory?.key === 'done';
 
 /**
@@ -118,6 +129,7 @@ export const getAbsenceImpact = async ({ assignee, includeLinks = true }) => {
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        'Accept-Language': 'en',
       },
       body: JSON.stringify({
         jql,
@@ -163,7 +175,7 @@ export const getAbsenceImpact = async ({ assignee, includeLinks = true }) => {
   const affectedIssues = openIssues.map((issue) => ({
     key: issue.key,
     summary: issue.fields?.summary ?? '',
-    status: issue.fields?.status?.name ?? 'Unknown',
+    status: englishStatus(issue),
     dueDate: issue.fields?.duedate ?? '',
   }));
 
@@ -237,6 +249,7 @@ export const getCompletedDuringAbsence = async ({ assignee, from, to }) => {
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      'Accept-Language': 'en',
     },
     body: JSON.stringify({
       jql,
@@ -257,7 +270,7 @@ export const getCompletedDuringAbsence = async ({ assignee, from, to }) => {
     .map((issue) => ({
       key: issue.key,
       summary: issue.fields?.summary ?? '',
-      status: issue.fields?.status?.name ?? 'Unknown',
+      status: englishStatus(issue),
       dueDate: issue.fields?.duedate ?? '',
     }));
 };
@@ -286,6 +299,7 @@ export const getIssuesByKeys = async (keys) => {
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      'Accept-Language': 'en',
     },
     body: JSON.stringify({
       jql,
@@ -304,7 +318,7 @@ export const getIssuesByKeys = async (keys) => {
   return (page.issues ?? []).map((issue) => ({
     key: issue.key,
     summary: issue.fields?.summary ?? '',
-    status: issue.fields?.status?.name ?? 'Unknown',
+    status: englishStatus(issue),
     dueDate: issue.fields?.duedate ?? '',
   }));
 };
@@ -312,7 +326,7 @@ export const getIssuesByKeys = async (keys) => {
 /**
  * Reads the display name of a user.
  *
- * Used for the handover page header ("Nuevo responsable: ..."). Falls back to
+ * Used for the handover page header ("New owner: ..."). Falls back to
  * the accountId so a missing display name never blocks the handover.
  *
  * @param {string} accountId Atlassian accountId.
@@ -432,6 +446,7 @@ export const reassignIssue = async (issueKey, accountId) => {
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        'Accept-Language': 'en',
       },
       body: JSON.stringify({ accountId }),
     }

@@ -260,7 +260,7 @@ const SimulateForm = ({ readOnly = false }) => {
     try {
       const response = await invoke('simulate', { assignee, from, to });
       // Range first: the results render as soon as `result` is set, and the
-      // "días" card reads the range.
+      // The "days" card reads the range.
       // The person is stored too: the picker may change before the handover.
       setSimulatedRange({ from, to, assignee });
       setResult(response);
