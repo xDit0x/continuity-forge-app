@@ -21,7 +21,7 @@ import { APP_VERSION } from './version';
  * dark mode) so the inverse text always keeps a strong contrast.
  */
 const activeSimulationTabStyle = xcss({
-  backgroundColor: 'color.background.information',
+  backgroundColor: 'color.background.accent.blue.bolder',
   borderRadius: 'radius.small',
   paddingBlock: 'space.075',
   paddingInline: 'space.200',
@@ -55,7 +55,10 @@ const App = () => {
       <Inline alignInline="center" alignBlock="center" shouldWrap space="space.150">
         {/* What-if tool: blue when closed, dark grey while it is the open tab. */}
         {view === 'simulate' ? (
-          <Box xcss={activeSimulationTabStyle}>
+          <Box
+            backgroundColor={{ light: '#123263', dark: '#669DF1' }}
+            xcss={activeSimulationTabStyle}
+          >
             <Inline space="space.075" alignBlock="center">
               <Icon
                 glyph="lightbulb"
