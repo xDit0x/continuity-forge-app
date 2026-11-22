@@ -25,6 +25,10 @@ const activeSimulationTabStyle = xcss({
   borderRadius: 'radius.small',
   paddingBlock: 'space.075',
   paddingInline: 'space.200',
+  borderStyle: 'solid',
+  borderWidth: 'border.width.selected',
+  borderColor: 'color.border.accent.blue.subtle',
+  boxShadow: 'elevation.shadow.raised',
 });
 
 /**
@@ -55,10 +59,7 @@ const App = () => {
       <Inline alignInline="center" alignBlock="center" shouldWrap space="space.150">
         {/* What-if tool: blue when closed, dark grey while it is the open tab. */}
         {view === 'simulate' ? (
-          <Box
-            backgroundColor={{ light: '#123263', dark: '#669DF1' }}
-            xcss={activeSimulationTabStyle}
-          >
+          <Box xcss={activeSimulationTabStyle}>
             <Inline space="space.075" alignBlock="center">
               <Icon
                 glyph="lightbulb"
