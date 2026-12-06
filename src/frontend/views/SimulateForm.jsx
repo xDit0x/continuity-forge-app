@@ -619,6 +619,7 @@ const SimulateForm = ({ readOnly = false }) => {
                     <HandoverPanel
                       key={result.explanation}
                       issues={result.affectedIssues}
+                      absentAssignee={simulatedRange?.assignee ?? assignee}
                       preview={readOnly}
                       onComplete={handleHandoverDone}
                     />

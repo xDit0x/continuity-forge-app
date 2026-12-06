@@ -69,12 +69,15 @@ const selectBoxStyle = xcss({ width: '240px' });
  * @param {object} props
  * @param {import('../../types/contracts').AffectedIssue[]} props.issues
  *   Issues left without an owner, straight from the `simulate` response.
+ * @param {string} [props.absentAssignee]
+ *   accountId of the person going away. Excluded from AI suggestions: an
+ *   absence handover must not send work back to the person who is away.
  * @param {(response: import('../../types/contracts').HandoverResponse) => void} [props.onComplete]
  *   Called once the handover succeeded, with the resolver response.
  * @param {boolean} [props.preview] When true, nothing is written: the
  *   distribution is shown as a preview only (used by the read-only simulator).
  */
-const HandoverPanel = ({ issues, onComplete, preview = false }) => {
+const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = false }) => {
   /**
    * People who receive work. `slot` is a stable id for each picker row (React
    * key); `id`/`name` stay empty until a person is chosen in that row.
@@ -224,6 +227,8 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
           summary: issue.summary,
           team: String(issue.key).split('-')[0],
         })),
+        // Never suggest the person who is going away as the new owner.
+        excludeAccountId: absentAssignee,
       });
 
       if (!Array.isArray(suggestions) || suggestions.length === 0) {

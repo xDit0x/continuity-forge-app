@@ -18,11 +18,15 @@ const MAX_SUGGESTED_ISSUES = 20;
  * to pick one owner per issue. The UI uses the result to pre-fill the
  * distribution; nothing is written here.
  *
- * @param {{ payload?: { issues?: { key: string, summary: string, team?: string }[] } }} req
+ * `excludeAccountId` is the person going away: they are removed from the
+ * candidate list so the AI never "hands over" an issue to its current owner.
+ *
+ * @param {{ payload?: { issues?: { key: string, summary: string, team?: string }[], excludeAccountId?: string } }} req
  * @returns {Promise<{ suggestions: { key: string, assigneeAccountId: string, assigneeName: string, reason: string }[] }>}
  */
 export const suggestAssignees = async (req) => {
   const allIssues = req?.payload?.issues ?? [];
+  const excludeAccountId = req?.payload?.excludeAccountId ?? '';
 
   if (!Array.isArray(allIssues) || allIssues.length === 0) {
     throw new Error('There are no issues to assign.');
@@ -51,10 +55,12 @@ export const suggestAssignees = async (req) => {
   );
 
   // Deduplicate candidates by accountId, keeping the first occurrence.
+  // The absent person is excluded: their own issues must go to someone else.
   const seen = new Set();
   const candidates = [];
   for (const list of candidateMaps) {
     for (const user of list) {
+      if (excludeAccountId && user.accountId === excludeAccountId) continue;
       if (seen.has(user.accountId)) continue;
       seen.add(user.accountId);
       candidates.push(user);
