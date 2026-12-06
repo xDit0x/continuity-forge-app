@@ -53,7 +53,7 @@ const App = () => {
                 backgroundColor:
                   selected === 0
                     ? 'color.background.accent.blue.subtler'
-                    : 'color.background.accent.gray.subtle',
+                    : 'color.background.accent.gray.subtler',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -64,7 +64,7 @@ const App = () => {
                   color={
                     selected === 0
                       ? 'color.text.accent.blue.bolder'
-                      : 'color.text.accent.gray.bolder'
+                      : 'color.text.accent.gray'
                   }
                   weight="medium"
                 >
@@ -80,7 +80,7 @@ const App = () => {
                 backgroundColor:
                   selected === 1
                     ? 'color.background.accent.green.subtler'
-                    : 'color.background.accent.gray.subtle',
+                    : 'color.background.accent.gray.subtler',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -94,14 +94,14 @@ const App = () => {
                   color={
                     selected === 1
                       ? 'color.text.accent.green.bolder'
-                      : 'color.text.accent.gray.bolder'
+                      : 'color.text.accent.gray'
                   }
                 />
                 <Text
                   color={
                     selected === 1
                       ? 'color.text.accent.green.bolder'
-                      : 'color.text.accent.gray.bolder'
+                      : 'color.text.accent.gray'
                   }
                   weight="medium"
                 >
@@ -117,7 +117,7 @@ const App = () => {
                 backgroundColor:
                   selected === 2
                     ? 'color.background.accent.teal.subtler'
-                    : 'color.background.accent.gray.subtle',
+                    : 'color.background.accent.gray.subtler',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -128,13 +128,13 @@ const App = () => {
                   icon="undo"
                   label=""
                   size="small"
-                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray.bolder'}
+                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray'}
                 />
                 <Text
                   color={
                     selected === 2
                       ? 'color.text.accent.teal.bolder'
-                      : 'color.text.accent.gray.bolder'
+                      : 'color.text.accent.gray'
                   }
                   weight="medium"
                 >
@@ -150,7 +150,7 @@ const App = () => {
                 backgroundColor:
                   selected === 3
                     ? 'color.background.accent.yellow.subtler'
-                    : 'color.background.accent.gray.subtle',
+                    : 'color.background.accent.gray.subtler',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -164,14 +164,14 @@ const App = () => {
                   color={
                     selected === 3
                       ? 'color.text.accent.yellow.bolder'
-                      : 'color.text.accent.gray.bolder'
+                      : 'color.text.accent.gray'
                   }
                 />
                 <Text
                   color={
                     selected === 3
                       ? 'color.text.accent.yellow.bolder'
-                      : 'color.text.accent.gray.bolder'
+                      : 'color.text.accent.gray'
                   }
                   weight="medium"
                 >
