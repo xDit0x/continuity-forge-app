@@ -100,6 +100,14 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
   /* ---------------------------- Derived data ---------------------------- */
 
+  /**
+   * One handover call cannot reassign more than MAX_ISSUES (the resolver has
+   * the same cap for the 25s runtime budget). A large absence can return 100
+   * issues, so the panel works on the first batch and invites the user to do
+   * another handover for the rest.
+   */
+  const handoverIssues = issues.slice(0, MAX_ISSUES);
+
   const chosen = receivers.filter((receiver) => receiver.id);
   const nameOf = (id) => chosen.find((receiver) => receiver.id === id)?.name || 'Person';
 
@@ -114,7 +122,9 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
     .map((receiver) => ({
       id: receiver.id,
       name: receiver.name || 'Person',
-      keys: issues.map((issue) => issue.key).filter((key) => assignments[key] === receiver.id),
+      keys: handoverIssues
+        .map((issue) => issue.key)
+        .filter((key) => assignments[key] === receiver.id),
     }))
     .filter((group) => group.keys.length > 0);
 
@@ -191,7 +201,7 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
   const assignRestTo = (id) => {
     setAssignments((current) => {
       const next = { ...current };
-      for (const issue of issues.slice(0, visibleCount)) {
+      for (const issue of handoverIssues.slice(0, visibleCount)) {
         if (!next[issue.key]) {
           next[issue.key] = id;
         }
@@ -209,7 +219,7 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
     try {
       const { suggestions } = await invoke('suggestAssignees', {
-        issues: issues.map((issue) => ({
+        issues: handoverIssues.map((issue) => ({
           key: issue.key,
           summary: issue.summary,
           team: String(issue.key).split('-')[0],
@@ -410,13 +420,23 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
         </Text>
       </Stack>
 
+      {/* A large absence can return 100 issues, but one handover writes at
+          most 20. Be explicit so nobody thinks the rest was lost. */}
+      {issues.length > MAX_ISSUES ? (
+        <SectionMessage appearance="information" title="Large absence">
+          <Text>
+            {`This handover handles up to ${MAX_ISSUES} issues at a time. Showing the first ${MAX_ISSUES} of ${issues.length}; confirm this batch and repeat the handover for the rest.`}
+          </Text>
+        </SectionMessage>
+      ) : null}
+
       {/* AI suggestion: ask the model to propose an owner per issue. */}
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <Button
           appearance="primary"
           iconBefore="lightbulb"
           onClick={handleSuggest}
-          isDisabled={isSuggesting || issues.length === 0}
+          isDisabled={isSuggesting || handoverIssues.length === 0}
         >
           {isSuggesting ? 'Asking AI…' : 'Suggest assignees with AI'}
         </Button>
@@ -456,9 +476,18 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
                 name={`receiver-${receiver.slot}`}
                 label={`Person ${index + 1}`}
                 placeholder="Search by name or email"
+                // AI-suggested rows are created already filled. UserPicker is
+                // uncontrolled, so `defaultValue` seeds it on mount and the
+                // User chip below makes the selected person unmistakable.
+                defaultValue={receiver.id || undefined}
                 onChange={(user) => changeReceiver(receiver.slot, user)}
               />
             </Box>
+            {receiver.id ? (
+              <Box xcss={xcss({ paddingBlock: 'space.100' })}>
+                <User accountId={receiver.id} />
+              </Box>
+            ) : null}
             {receivers.length > 1 ? (
               <Button appearance="subtle" onClick={() => removeReceiver(receiver.slot)}>
                 Remove
@@ -495,7 +524,7 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
           <HelperMessage>First pick at least one person in step 1.</HelperMessage>
         ) : null}
 
-        {issues.slice(0, visibleCount).map((issue) => {
+        {handoverIssues.slice(0, visibleCount).map((issue) => {
           const assignedId = assignments[issue.key];
           const value = assignedId ? { label: nameOf(assignedId), value: assignedId } : null;
           return (
@@ -521,14 +550,14 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
           );
         })}
 
-        {issues.length > visibleCount ? (
+        {handoverIssues.length > visibleCount ? (
           <Inline>
             <Button
               appearance="subtle"
               onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
             >
-              {`Show ${Math.min(PAGE_SIZE, issues.length - visibleCount)} more (${
-                issues.length - visibleCount
+              {`Show ${Math.min(PAGE_SIZE, handoverIssues.length - visibleCount)} more (${
+                handoverIssues.length - visibleCount
               } remaining)`}
             </Button>
           </Inline>

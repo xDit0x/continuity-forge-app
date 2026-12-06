@@ -428,19 +428,46 @@ export const resolveUserAccountId = async (query) => {
 };
 
 /**
- * Assigns an issue to a new owner.
+ * True when a Jira user is a service account (bot / app / agent) rather than a
+ * person who can meaningfully own work.
  *
- * Uses `asUser()` so Jira itself enforces the assignee permission: if the
- * logged-in user cannot reassign, the API returns 403 and we surface that
- * instead of silently doing nothing.
+ * Jira marks app and service accounts with `accountType: 'app'`; that is the
+ * reliable signal. Older or partial payloads may omit `accountType`, so as a
+ * safety net we also reject names that clearly look like automation
+ * ("...bot", "Jira Coding Agent", "OneAtlassian Bitbucket", ...).
  *
- * @param {string} issueKey Issue to reassign, for example "CONT-101".
- * @param {string} accountId Atlassian accountId of the new owner.
- * @returns {Promise<void>} Resolves when Jira accepted the change.
+ * @param {object} user Raw user from the assignable search endpoint.
+ * @returns {boolean} True when the account should not receive human work.
+ */
+const isServiceAccount = (user) => {
+  if (user?.accountType === 'app' || user?.accountType === 'customer') {
+    return true;
+  }
+
+  // Even when Jira reports a regular account type, automation accounts often
+  // keep a descriptive name ("Jira Coding Agent", "OneAtlassian Bitbucket",
+  // "config-fy26-bot"). Reject those too: work must go to a person.
+  return /bot|agent|guardrail|bitbucket|automation|integration|webhook/i.test(
+    user?.displayName ?? ''
+  );
+};
+
+/**
+ * Lists users who can be assigned issues in a project.
+ *
+ * Used by the AI suggestion feature to give the model a real list of
+ * candidates instead of guessing names. Called with `asUser()` so only users
+ * the caller can see are returned.
+ *
+ * Service accounts (bots, agents, integrations) are filtered out: a handover
+ * must go to a person, not to "Jira Coding Agent" or a Bitbucket account.
+ *
+ * @param {string} projectKey For example "ITO".
+ * @returns {Promise<{ accountId: string, displayName: string, emailAddress: string }[]>}
  */
 export const getAssignableUsers = async (projectKey) => {
   const response = await api.asUser().requestJira(
-    route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=50`,
+    route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=100`,
     {
       headers: { 'Accept-Language': 'en' },
     }
@@ -453,7 +480,12 @@ export const getAssignableUsers = async (projectKey) => {
 
   const users = (await response.json()) ?? [];
   return users
-    .filter((user) => user?.accountId)
+    .filter(
+      (user) =>
+        user?.accountId &&
+        user.active !== false &&
+        !isServiceAccount(user)
+    )
     .map((user) => ({
       accountId: user.accountId,
       displayName: user.displayName ?? user.accountId,

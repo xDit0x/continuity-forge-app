@@ -2,6 +2,16 @@ import { getAssignableUsers } from '../services/jira';
 import { generateAssigneeSuggestions } from '../services/llm';
 
 /**
+ * Hard cap on how many issues one AI suggestion batch handles.
+ *
+ * Must match MAX_ISSUES_PER_HANDOVER in `src/resolvers/handover.js`. Asking a
+ * model to assign 100 issues in one call truncates its JSON response and the
+ * whole batch falls back to the deterministic (worse) pick. The UI also caps
+ * the list, but keeping the limit here protects the Rovo tool too.
+ */
+const MAX_SUGGESTED_ISSUES = 20;
+
+/**
  * Suggests who should take over each affected issue.
  *
  * Gathers the assignable users of every project involved, then asks the LLM
@@ -12,10 +22,19 @@ import { generateAssigneeSuggestions } from '../services/llm';
  * @returns {Promise<{ suggestions: { key: string, assigneeAccountId: string, assigneeName: string, reason: string }[] }>}
  */
 export const suggestAssignees = async (req) => {
-  const issues = req?.payload?.issues ?? [];
+  const allIssues = req?.payload?.issues ?? [];
 
-  if (!Array.isArray(issues) || issues.length === 0) {
+  if (!Array.isArray(allIssues) || allIssues.length === 0) {
     throw new Error('There are no issues to assign.');
+  }
+
+  // One handover handles at most 20 issues, so never ask the model for more.
+  const issues = allIssues.slice(0, MAX_SUGGESTED_ISSUES);
+
+  if (allIssues.length > issues.length) {
+    console.log(
+      `[suggest] ${allIssues.length} issues received, suggesting only the first ${issues.length}`
+    );
   }
 
   const projectKeys = [...new Set(issues.map((issue) => String(issue.key).split('-')[0]))];
