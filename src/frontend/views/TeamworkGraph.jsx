@@ -55,7 +55,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       const res = await invoke('testTeamworkGraph');
       setTestResult(res);
     } catch (err) {
-      setError(err?.message || 'Test failed');
+      setTestResult({ error: err?.message || 'Test failed' });
     } finally {
       setIsLoading(false);
     }
