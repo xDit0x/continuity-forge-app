@@ -51,7 +51,7 @@ const App = () => {
             <Box
               xcss={xcss({
                 backgroundColor:
-                  selected === 2
+                  selected === 0
                     ? 'color.background.accent.teal.subtler'
                     : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
@@ -64,11 +64,11 @@ const App = () => {
                   glyph="undo"
                   label=""
                   size="small"
-                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray'}
+                  color={selected === 0 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray'}
                 />
                 <Text
                   color={
-                    selected === 2
+                    selected === 0
                       ? 'color.text.accent.teal.bolder'
                       : 'color.text.accent.gray'
                   }
@@ -84,7 +84,7 @@ const App = () => {
             <Box
               xcss={xcss({
                 backgroundColor:
-                  selected === 0
+                  selected === 1
                     ? 'color.background.accent.blue.subtler'
                     : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
@@ -95,7 +95,7 @@ const App = () => {
               <Inline space="space.075" alignBlock="center">
                 <Text
                   color={
-                    selected === 0
+                    selected === 1
                       ? 'color.text.accent.blue.bolder'
                       : 'color.text.accent.gray'
                   }
@@ -111,7 +111,7 @@ const App = () => {
             <Box
               xcss={xcss({
                 backgroundColor:
-                  selected === 1
+                  selected === 2
                     ? 'color.background.accent.green.subtler'
                     : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
@@ -125,14 +125,14 @@ const App = () => {
                   label=""
                   size="small"
                   color={
-                    selected === 1
+                    selected === 2
                       ? 'color.text.accent.green.bolder'
                       : 'color.text.accent.gray'
                   }
                 />
                 <Text
                   color={
-                    selected === 1
+                    selected === 2
                       ? 'color.text.accent.green.bolder'
                       : 'color.text.accent.gray'
                   }
@@ -141,39 +141,6 @@ const App = () => {
                   Plan absence
                 </Text>
                 <Lozenge appearance="new">plan</Lozenge>
-              </Inline>
-            </Box>
-          </Tab>
-          <Tab>
-            <Box
-              xcss={xcss({
-                backgroundColor:
-                  selected === 2
-                    ? 'color.background.accent.teal.subtler'
-                    : 'color.background.accent.gray.subtlest',
-                borderRadius: 'radius.small',
-                paddingBlock: 'space.050',
-                paddingInline: 'space.100',
-              })}
-            >
-              <Inline space="space.075" alignBlock="center">
-                <Icon
-                  glyph="undo"
-                  label=""
-                  size="small"
-                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray'}
-                />
-                <Text
-                  color={
-                    selected === 2
-                      ? 'color.text.accent.teal.bolder'
-                      : 'color.text.accent.gray'
-                  }
-                  weight="medium"
-                >
-                  Welcome back
-                </Text>
-                <Lozenge appearance="new">return</Lozenge>
               </Inline>
             </Box>
           </Tab>
