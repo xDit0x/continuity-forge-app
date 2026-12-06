@@ -49,6 +49,9 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [showComparison, setShowComparison] = useState(false);
+  const [proposedAssignmentsInput, setProposedAssignmentsInput] = useState('');
+  const [sectionMessage, setSectionMessage] = useState('');
 
   const runTest = async () => {
     setIsLoading(true);
@@ -57,6 +60,50 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       setTestResult(res);
     } catch (err) {
       setTestResult({ error: err?.message || 'Test failed' });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const runComparison = async () => {
+    setIsLoading(true);
+    try {
+      // Parse "KEY=accountId,KEY=accountId" format
+      const pairs = proposedAssignmentsInput
+        .split(',')
+        .map((pair) => pair.split('=').map((s) => s.trim()))
+        .filter((parts) => parts.length === 2 && parts[0] && parts[1]);
+
+      if (pairs.length === 0) {
+        setError('Enter at least one KEY=accountId pair, for example "ITO-9632=5b10ac8d82e05b22cc7d4ef5".');
+        setIsLoading(false);
+        return;
+      }
+
+      const assignments = pairs.map(([key, accountId]) => ({ key, assignee: accountId }));
+
+      const response = await invoke('getTeamworkGraph', {
+        issueKeys: issueKeys.split(/[\s,]+/).map((k) => k.trim()).filter(Boolean),
+        proposedAssignments: assignments,
+      });
+
+      // Show a summary of before/after changes
+      const beforePeople = peopleEntries.length;
+      const afterPeople = Object.keys(response?.people ?? {}).length;
+      const beforeEdges = edgeEntries.length;
+      const afterEdges = Array.isArray(response?.edges) ? response.edges.length : 0;
+      const beforeBottlenecks = bottleneckEntries.length;
+      const afterBottlenecks = Array.isArray(response?.bottlenecks) ? response.bottlenecks.length : 0;
+
+      setError('');
+      setShowComparison(false);
+      setGraph(response);
+      setSectionMessage(`Comparison complete:
+People: ${beforePeople} → ${afterPeople}
+Edges: ${beforeEdges} → ${afterEdges}
+Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
+    } catch (err) {
+      setError(err?.message || 'Could not run comparison.');
     } finally {
       setIsLoading(false);
     }
@@ -332,6 +379,14 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       ) : null}
     </Stack>
   );
+
+  {/* ----- Comparison section (shown after running comparison) ----- */}
+  {sectionMessage ? (
+    <SectionMessage appearance="information" title="Comparison result">
+      <Text>{sectionMessage}</Text>
+    </SectionMessage>
+  ) : null}
+
 };
 
 /* -------------------------------------------------------------------------- */
