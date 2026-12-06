@@ -219,7 +219,20 @@ export const handover = async (req) => {
     Array.isArray(payload.skipCommentKeys) ? payload.skipCommentKeys.map(String) : []
   );
 
+  // Per-issue comments written by the user. When present they replace the AI
+  // note for that issue (and win over the opt-out: writing a comment is an
+  // explicit request to post one).
+  const customCommentByKey = new Map(
+    (Array.isArray(payload.customComments) ? payload.customComments : [])
+      .filter(
+        (item) => item && typeof item.key === 'string' && typeof item.comment === 'string'
+      )
+      .map((item) => [item.key, item.comment.trim()])
+      .filter(([, comment]) => comment.length > 0)
+  );
+
   const siteUrl = req?.context?.siteUrl ?? '';
+  const authorAccountId = req?.context?.accountId ?? '';
   const uniqueKeys = assignments.map((item) => item.key);
   const assignees = [...new Set(assignments.map((item) => item.assignee))];
 
@@ -246,21 +259,37 @@ export const handover = async (req) => {
   const namesPromise = Promise.all(
     assignees.map(async (accountId) => [accountId, await getUserDisplayName(accountId)])
   );
+  // Name of the person confirming the handover, used to sign custom comments.
+  const authorPromise = authorAccountId
+    ? getUserDisplayName(authorAccountId)
+    : Promise.resolve('');
 
   // Start the duplicate-comment lookup now: it only needs the issue keys, so it
   // overlaps with the reassignments and the note generation instead of adding
   // another round trip at the end of the resolver.
   const commentKeys = assignments
     .map((item) => item.key)
-    .filter((key) => !skipCommentKeys.has(key));
+    .filter((key) => customCommentByKey.has(key) || !skipCommentKeys.has(key));
   const alreadyCommentedPromise =
     commentKeys.length > 0
       ? findIssuesWithContinuityComment(commentKeys)
       : Promise.resolve(new Set());
 
   const reassigned = await reassignAll(assignments);
-  const [notes, nameEntries] = await Promise.all([notesPromise, namesPromise]);
+  const [notes, nameEntries, authorName] = await Promise.all([
+    notesPromise,
+    namesPromise,
+    authorPromise,
+  ]);
   const nameByAccount = new Map(nameEntries);
+
+  // Custom comments replace the AI note everywhere: the Confluence page and the
+  // Jira comment. The LLM note is still generated (one call for the batch) but
+  // discarded for the issues the user wrote about.
+  const finalNotes = notes.map(({ key, note }) => ({
+    key,
+    note: customCommentByKey.get(key) ?? note,
+  }));
 
   // One section per owner in the page: who gets what.
   const groups = assignees.map((accountId) => ({
@@ -275,7 +304,7 @@ export const handover = async (req) => {
     page = await createHandoverPage({
       title: buildTitle(),
       groups,
-      notes,
+      notes: finalNotes,
       siteUrl,
     });
   } catch (err) {
@@ -303,15 +332,30 @@ export const handover = async (req) => {
   // resolver time budget). `allSettled` keeps one bad issue from skipping the
   // rest of its wave.
   const assignmentByKey = new Map(assignments.map((item) => [item.key, item.assignee]));
-  const candidates = notes
-    .map(({ key, note }) => ({ key, note: String(note ?? '').trim() }))
-    .filter((item) => item.key && item.note && !skipCommentKeys.has(item.key));
+  const noteByKey = new Map(finalNotes.map(({ key, note }) => [key, String(note ?? '').trim()]));
+
+  // One candidate per assigned issue: `finalNotes` already carries the user's
+  // comment where there is one. Opted-out issues are dropped only when the
+  // user did not write a comment.
+  const candidates = assignments
+    .map((item) => item.key)
+    .map((key) => ({
+      key,
+      note: noteByKey.get(key) || '',
+      custom: customCommentByKey.has(key),
+    }))
+    .filter((item) => item.note && (item.custom || !skipCommentKeys.has(item.key)));
 
   const alreadyCommented = await alreadyCommentedPromise;
   const comments = candidates.filter((item) => !alreadyCommented.has(item.key));
 
   if (skipCommentKeys.size > 0) {
     console.log(`[handover] ${skipCommentKeys.size} issue(s) opted out of the AI comment`);
+  }
+  if (comments.some((item) => item.custom)) {
+    console.log(
+      `[handover] ${comments.filter((item) => item.custom).length} comment(s) written by the user`
+    );
   }
   if (alreadyCommented.size > 0) {
     console.log(
@@ -322,10 +366,12 @@ export const handover = async (req) => {
   for (let index = 0; index < comments.length; index += REASSIGN_CONCURRENCY) {
     const wave = comments.slice(index, index + REASSIGN_CONCURRENCY);
     const results = await Promise.allSettled(
-      wave.map(({ key, note }) => {
+      wave.map(({ key, note, custom }) => {
         const accountId = assignmentByKey.get(key) ?? '';
         const ownerName = nameByAccount.get(accountId) || accountId || 'the new owner';
-        const heading = `🤖 ${CONTINUITY_COMMENT_MARKER} — handover to ${ownerName}`;
+        const heading = custom
+          ? `✍️ Comment by ${authorName || 'the handover author'} — handover to ${ownerName}`
+          : `🤖 ${CONTINUITY_COMMENT_MARKER} — handover to ${ownerName}`;
         return addCommentWithRetry(key, note, heading);
       })
     );
@@ -345,6 +391,6 @@ export const handover = async (req) => {
   return {
     reassigned,
     confluencePageUrl: page.url,
-    notes,
+    notes: finalNotes,
   };
 };

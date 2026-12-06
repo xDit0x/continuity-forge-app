@@ -97,11 +97,15 @@ export const RISK_LEVELS = Object.freeze({
  * reassigned, but no AI comment is posted on them. The UI uses it for the
  * per-issue "AI note" opt-out; omitting it keeps the previous behaviour.
  *
+ * `customComments` is also optional and additive: each entry replaces the AI
+ * note for that issue with text written by the user, signed with their name.
+ *
  * @typedef {object} HandoverRequest
  * @property {HandoverAssignment[]} [assignments] One owner per issue.
  * @property {string[]}             [issueKeys]   Issues to reassign (legacy).
  * @property {string}               [assignee]    Single new owner (legacy).
  * @property {string[]}             [skipCommentKeys] Issues that should not get the AI comment.
+ * @property {{ key: string, comment: string }[]} [customComments] User-written comments per issue.
  */
 
 /**

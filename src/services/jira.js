@@ -600,7 +600,10 @@ export const findIssuesWithContinuityComment = async (issueKeys) => {
   }
 
   const keyList = issueKeys.map((key) => `"${toJqlLiteral(key)}"`).join(', ');
-  const jql = `key in (${keyList}) AND comment ~ "${CONTINUITY_COMMENT_MARKER}"`;
+  // Search the app name rather than the full signature: AI notes start with
+  // "Continuity AI" and custom comments with "Comment by … — handover to …",
+  // but both are Continuity comments and must be detected.
+  const jql = `key in (${keyList}) AND comment ~ "Continuity"`;
 
   try {
     const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {

@@ -7,6 +7,7 @@ import {
   Heading,
   HelperMessage,
   Inline,
+  Label,
   Link,
   Lozenge,
   Modal,
@@ -20,6 +21,7 @@ import {
   Spinner,
   Stack,
   Text,
+  TextArea,
   User,
   UserPicker,
   xcss,
@@ -93,6 +95,13 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
    * Those issues are still reassigned, but no comment is posted on them.
    */
   const [noteOptOut, setNoteOptOut] = useState({});
+  /**
+   * issueKey -> comment written by the user. When present, that text replaces
+   * the AI note for the issue and is signed with the author's name.
+   */
+  const [customComments, setCustomComments] = useState({});
+  /** issueKey -> true while its comment box is expanded. */
+  const [openComments, setOpenComments] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -219,6 +228,24 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
     });
   };
 
+  /** Expands or collapses the "write your own comment" box of an issue. */
+  const toggleCommentBox = (key) => {
+    setOpenComments((current) => ({ ...current, [key]: !current[key] }));
+  };
+
+  /** Stores a user comment; empty values are dropped so they are not sent. */
+  const setCustomComment = (key, value) => {
+    setCustomComments((current) => {
+      const next = { ...current };
+      if (value.trim()) {
+        next[key] = value;
+      } else {
+        delete next[key];
+      }
+      return next;
+    });
+  };
+
   /** Quick action: every visible, still unassigned issue goes to one person. */
   const assignRestTo = (id) => {
     setAssignments((current) => {
@@ -338,9 +365,15 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
     );
 
     // Issues the user opted out of: reassigned, but without an AI comment.
+    // A custom comment wins over the opt-out, so those keys are not skipped.
     const skipCommentKeys = handoverIssues
       .map((issue) => issue.key)
-      .filter((key) => noteOptOut[key] && assignments[key]);
+      .filter((key) => noteOptOut[key] && assignments[key] && !customComments[key]);
+
+    // Comments written by the user: they replace the AI note for those issues.
+    const customCommentList = Object.entries(customComments)
+      .map(([key, comment]) => ({ key, comment: String(comment).trim() }))
+      .filter((item) => item.comment && assignments[item.key]);
 
     if (preview) {
       // Preview only: show the distribution as if it had happened, but never
@@ -358,6 +391,7 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
       const response = await invoke('handover', {
         assignments: assignmentList,
         skipCommentKeys,
+        customComments: customCommentList,
       });
       setSentGroups(groups);
       setResult(response);
@@ -376,6 +410,8 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
     setNextSlot((slot) => slot + 1);
     setAssignments({});
     setNoteOptOut({});
+    setCustomComments({});
+    setOpenComments({});
     setVisibleCount(PAGE_SIZE);
     setResult(null);
     setSentGroups([]);
@@ -564,8 +600,8 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
           <HelperMessage>First pick at least one person in step 1.</HelperMessage>
         ) : (
           <HelperMessage>
-            Each issue gets an AI note as a Jira comment. Uncheck “AI note” to skip the comment for
-            that issue.
+            Each issue gets an AI note as a Jira comment. Write your own comment to replace it, or
+            uncheck “AI note” to skip it.
           </HelperMessage>
         )}
 
@@ -580,12 +616,23 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
                   <Text>{issue.summary}</Text>
                 </Inline>
                 <Inline space="space.100" alignBlock="center">
-                  <Checkbox
-                    label="AI note"
-                    value={issue.key}
-                    defaultChecked={!noteOptOut[issue.key]}
-                    onChange={({ isChecked }) => toggleNote(issue.key, isChecked)}
-                  />
+                  <Button appearance="subtle" onClick={() => toggleCommentBox(issue.key)}>
+                    {openComments[issue.key]
+                      ? 'Hide comment'
+                      : customComments[issue.key]
+                        ? 'Edit comment'
+                        : 'Comment'}
+                  </Button>
+                  {customComments[issue.key] ? (
+                    <Lozenge appearance="success">Your comment</Lozenge>
+                  ) : (
+                    <Checkbox
+                      label="AI note"
+                      value={issue.key}
+                      defaultChecked={!noteOptOut[issue.key]}
+                      onChange={({ isChecked }) => toggleNote(issue.key, isChecked)}
+                    />
+                  )}
                   <Box xcss={selectBoxStyle}>
                     <Select
                       inputId={`assign-${issue.key}`}
@@ -599,6 +646,22 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
                   </Box>
                 </Inline>
               </Inline>
+              {openComments[issue.key] ? (
+                <Box xcss={xcss({ paddingTop: 'space.100' })}>
+                  <Stack space="space.050">
+                    <Label labelFor={`comment-${issue.key}`}>Your comment</Label>
+                    <TextArea
+                      id={`comment-${issue.key}`}
+                      name={`comment-${issue.key}`}
+                      placeholder="This replaces the AI note and is posted with your name."
+                      value={customComments[issue.key] ?? ''}
+                      onChange={(event) => setCustomComment(issue.key, event?.target?.value ?? '')}
+                      minimumRows={2}
+                      resize="smart"
+                    />
+                  </Stack>
+                </Box>
+              ) : null}
             </Box>
           );
         })}
