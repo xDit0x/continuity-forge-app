@@ -51,9 +51,42 @@ const App = () => {
             <Box
               xcss={xcss({
                 backgroundColor:
+                  selected === 2
+                    ? 'color.background.accent.teal.subtler'
+                    : 'color.background.accent.gray.subtlest',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  glyph="undo"
+                  label=""
+                  size="small"
+                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray'}
+                />
+                <Text
+                  color={
+                    selected === 2
+                      ? 'color.text.accent.teal.bolder'
+                      : 'color.text.accent.gray'
+                  }
+                  weight="medium"
+                >
+                  Welcome back
+                </Text>
+                <Lozenge appearance="new">return</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
                   selected === 0
                     ? 'color.background.accent.blue.subtler'
-                    : 'color.background.accent.gray.subtler',
+                    : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -80,7 +113,7 @@ const App = () => {
                 backgroundColor:
                   selected === 1
                     ? 'color.background.accent.green.subtler'
-                    : 'color.background.accent.gray.subtler',
+                    : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -117,7 +150,7 @@ const App = () => {
                 backgroundColor:
                   selected === 2
                     ? 'color.background.accent.teal.subtler'
-                    : 'color.background.accent.gray.subtler',
+                    : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -150,7 +183,7 @@ const App = () => {
                 backgroundColor:
                   selected === 3
                     ? 'color.background.accent.yellow.subtler'
-                    : 'color.background.accent.gray.subtler',
+                    : 'color.background.accent.gray.subtlest',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
