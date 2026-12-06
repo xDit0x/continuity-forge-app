@@ -13,16 +13,17 @@ import { listAbsences } from '../services/absences';
  * Output:
  * ```
  * {
- *   issues: Record<key, { labels, assignee, blockedBy, blocks, related, relatedPeople }>,
- *   people: Record<accountId, { issues, absent, absence }>,
- *   edges: { from, to, weight }[],
- *   bottlenecks: { accountId, blocking, blocked, total }[],
+ *   issues: Record<key, { summary, labels, assignee, blockedBy, blocks, related, relatedPeople }>,
+ *   people: Record<accountId, { name, issues, absent, absence }>,
+ *   edges: { from, to, fromName, toName, weight }[],
+ *   bottlenecks: { accountId, name, blocking, blocked, total }[],
  *   absences: Record<accountId, { from, to }>,
  *   after: { people, edges, bottlenecks } | null
  * }
  * ```
  * `after` is only present when `proposedAssignments` is sent; it shows the
- * graph as it would look after that distribution.
+ * graph as it would look after that distribution. Blocking links are followed
+ * one hop, so `people`/`edges` include the owners of the linked issues too.
  *
  * @param {{ payload?: { issueKeys: string[], proposedAssignments?: { key: string, assignee: string }[] } }} req
  * @returns {Promise<object>} Teamwork graph.

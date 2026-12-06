@@ -637,18 +637,28 @@ export const findIssuesWithContinuityComment = async (issueKeys) => {
  * Builds the teamwork graph for a set of issues.
  *
  * Per issue it collects:
+ * - `summary`: issue summary, so the graph is readable without extra lookups.
  * - `labels`: issue labels.
  * - `assignee`: accountId of the current owner ('' when unassigned).
  * - `blockedBy`: keys of issues that block this one (inward "is blocked by").
  * - `blocks`: keys of issues this one blocks (outward "blocks").
- * - `related`: other links (`relates to`, `duplicates`, ...) with their type.
+ * - `related`: other links (`relates to`, `duplicates`, deployments, ...) with
+ *   their type.
  * - `relatedPeople`: accountIds mentioned in the 10 most recent comments.
  *
  * On top of the per-issue map it derives:
- * - `people`: every assignee/mentioned person, the issues linked to them and
- *   their registered absence (when there is one).
- * - `edges`: collaboration weights (how many issues two people share).
+ * - `people`: every owner/mentioned person, the issues linked to them, their
+ *   display name and their registered absence (when there is one).
+ * - `edges`: collaboration weights. Two people are linked when one owns an
+ *   issue that blocks another person's issue, or when they are mentioned in
+ *   the same issue.
  * - `bottlenecks`: people whose issues block (or are blocked by) the most.
+ *
+ * Blocking links are followed one hop: the owners of the linked issues are
+ * fetched too, otherwise the graph could not say who is on the other side of a
+ * dependency. Other link types (deployments, incidents, ...) stay in
+ * `issues[key].related` but are not turned into edges, because they describe
+ * operations rather than collaboration.
  *
  * When `options.proposedAssignments` is given, `after` repeats people, edges
  * and bottlenecks after applying that distribution, so a caller can compare
@@ -671,6 +681,7 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
   const issues = {};
   for (const key of issueKeys) {
     issues[key] = {
+      summary: '',
       labels: [],
       assignee: '',
       blockedBy: [],
@@ -680,7 +691,7 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
     };
   }
 
-  // Fetch labels, links and assignee in batches of 20.
+  // Fetch summary, labels, links and assignee in batches of 20.
   const BATCH = 20;
   for (let i = 0; i < issueKeys.length; i += BATCH) {
     const batch = issueKeys.slice(i, i + BATCH);
@@ -697,7 +708,7 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
         },
         body: JSON.stringify({
           jql,
-          fields: ['labels', 'issuelinks', 'assignee'],
+          fields: ['summary', 'labels', 'issuelinks', 'assignee'],
           maxResults: batch.length,
         }),
       });
@@ -708,13 +719,14 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
           const target = issues[issue.key];
           if (!target) continue;
 
+          target.summary = issue.fields?.summary ?? '';
           target.labels = issue.fields?.labels ?? [];
           target.assignee = issue.fields?.assignee?.accountId ?? '';
 
           for (const link of issue.fields?.issuelinks ?? []) {
             const typeName = String(link?.type?.name ?? '').toLowerCase();
 
-            if (typeName === 'blocks') {
+            if (isBlocksLink(link)) {
               if (link.outwardIssue?.key) target.blocks.push(link.outwardIssue.key);
               if (link.inwardIssue?.key) target.blockedBy.push(link.inwardIssue.key);
             } else {
@@ -732,6 +744,54 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
       }
     } catch (err) {
       console.error('[teamwork] issue batch failed:', err?.message);
+    }
+  }
+
+  // Blocking links often point to issues outside the requested set. Fetch the
+  // owner and summary of those one-hop neighbours so `edges` can say who is on
+  // the other side of a dependency (for example "MC-39 is blocked by MC-34,
+  // which Ada owns"). Failures are ignored: the graph still works with the
+  // requested issues.
+  const linkedKeys = new Set();
+  for (const key of issueKeys) {
+    for (const other of [...issues[key].blockedBy, ...issues[key].blocks]) {
+      if (!issues[other]) linkedKeys.add(other);
+    }
+  }
+
+  /** @type {Record<string, { summary: string, assignee: string }>} */
+  const linkedMeta = {};
+  const linkedList = [...linkedKeys];
+  for (let i = 0; i < linkedList.length; i += BATCH) {
+    const batch = linkedList.slice(i, i + BATCH);
+    const keyList = batch.map((k) => `"${toJqlLiteral(k)}"`).join(', ');
+
+    try {
+      const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'Accept-Language': 'en',
+        },
+        body: JSON.stringify({
+          jql: `key in (${keyList})`,
+          fields: ['summary', 'assignee'],
+          maxResults: batch.length,
+        }),
+      });
+
+      if (response.ok) {
+        const page = await response.json();
+        for (const issue of page.issues ?? []) {
+          linkedMeta[issue.key] = {
+            summary: issue.fields?.summary ?? '',
+            assignee: issue.fields?.assignee?.accountId ?? '',
+          };
+        }
+      }
+    } catch (err) {
+      console.error('[teamwork] linked issue batch failed:', err?.message);
     }
   }
 
@@ -771,12 +831,56 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
     }
   }
 
+  // Owner per key, for both the requested issues and the one-hop neighbours.
   const assigneeByKey = {};
   for (const key of issueKeys) {
     assigneeByKey[key] = issues[key].assignee;
   }
+  for (const [key, meta] of Object.entries(linkedMeta)) {
+    if (!(key in assigneeByKey)) {
+      assigneeByKey[key] = meta.assignee;
+    }
+  }
 
   const before = buildGraphSnapshot(issueKeys, issues, assigneeByKey, absenceByAccount);
+
+  // Display names for everyone who can appear in the graph (current owners,
+  // neighbours, mentioned people and the proposed new owners). A failed lookup
+  // falls back to the accountId, so names are a nicety, never a requirement.
+  const peopleIds = new Set([
+    ...Object.keys(before.people),
+    ...proposedAssignments.map((item) => item?.assignee).filter(Boolean),
+  ]);
+  const nameEntries = await Promise.all(
+    [...peopleIds].map(async (accountId) => [accountId, await getUserDisplayName(accountId)])
+  );
+  const nameByAccount = new Map(nameEntries);
+
+  /**
+   * Adds display names to a snapshot so the JSON is readable in Rovo.
+   *
+   * @param {{ people: object, edges: object[], bottlenecks: object[] }} snapshot
+   * @returns {{ people: object, edges: object[], bottlenecks: object[] }}
+   */
+  const withNames = (snapshot) => ({
+    people: Object.fromEntries(
+      Object.entries(snapshot.people).map(([accountId, person]) => [
+        accountId,
+        { ...person, name: nameByAccount.get(accountId) ?? accountId },
+      ])
+    ),
+    edges: snapshot.edges.map((edge) => ({
+      ...edge,
+      fromName: nameByAccount.get(edge.from) ?? edge.from,
+      toName: nameByAccount.get(edge.to) ?? edge.to,
+    })),
+    bottlenecks: snapshot.bottlenecks.map((entry) => ({
+      ...entry,
+      name: nameByAccount.get(entry.accountId) ?? entry.accountId,
+    })),
+  });
+
+  const beforeNamed = withNames(before);
 
   let after = null;
   if (Array.isArray(proposedAssignments) && proposedAssignments.length > 0) {
@@ -786,15 +890,28 @@ export const getTeamworkGraph = async (issueKeys, options = {}) => {
         afterAssignees[item.key] = item.assignee;
       }
     }
-    after = buildGraphSnapshot(issueKeys, issues, afterAssignees, absenceByAccount);
+    after = withNames(buildGraphSnapshot(issueKeys, issues, afterAssignees, absenceByAccount));
+  }
+
+  // Only report absences for people who actually appear in the graph, so the
+  // response is not padded with unrelated KVS records.
+  const graphPeople = new Set([
+    ...Object.keys(beforeNamed.people),
+    ...(after ? Object.keys(after.people) : []),
+  ]);
+  const graphAbsences = {};
+  for (const accountId of graphPeople) {
+    if (absenceByAccount[accountId]) {
+      graphAbsences[accountId] = absenceByAccount[accountId];
+    }
   }
 
   return {
     issues,
-    people: before.people,
-    edges: before.edges,
-    bottlenecks: before.bottlenecks,
-    absences: absenceByAccount,
+    people: beforeNamed.people,
+    edges: beforeNamed.edges,
+    bottlenecks: beforeNamed.bottlenecks,
+    absences: graphAbsences,
     after,
   };
 };
@@ -829,24 +946,46 @@ const buildGraphSnapshot = (issueKeys, issues, assigneeByKey, absenceByAccount) 
     }
   };
 
+  // Owners of the requested issues, mentioned people, and owners on the other
+  // side of a blocking link all belong to the graph.
   for (const key of issueKeys) {
     linkPerson(assigneeByKey[key], key);
     for (const person of issues[key].relatedPeople ?? []) {
       linkPerson(person, key);
     }
+    for (const other of [...issues[key].blockedBy, ...issues[key].blocks]) {
+      linkPerson(assigneeByKey[other], other);
+    }
   }
 
-  // Collaboration edges: two people share an issue.
+  // Collaboration edges:
+  // - one person's issue blocks another person's issue (a real dependency);
+  // - two people are mentioned in the same issue.
+  // Each issue pair counts once, even when both issues are in the requested set
+  // and Jira reports the link from both sides.
   const weights = new Map();
+  const seenIssuePairs = new Set();
+  const addEdge = (a, b) => {
+    if (!a || !b || a === b) return;
+    const [from, to] = [a, b].sort();
+    const id = `${from}|${to}`;
+    weights.set(id, (weights.get(id) ?? 0) + 1);
+  };
+
   for (const key of issueKeys) {
-    const holders = Object.keys(people).filter((accountId) =>
-      people[accountId].issues.includes(key)
-    );
+    const owner = assigneeByKey[key];
+
+    for (const other of [...issues[key].blockedBy, ...issues[key].blocks]) {
+      const pairId = [key, other].sort().join('|');
+      if (seenIssuePairs.has(pairId)) continue;
+      seenIssuePairs.add(pairId);
+      addEdge(owner, assigneeByKey[other]);
+    }
+
+    const holders = [owner, ...(issues[key].relatedPeople ?? [])].filter(Boolean);
     for (let i = 0; i < holders.length; i += 1) {
       for (let j = i + 1; j < holders.length; j += 1) {
-        const [from, to] = [holders[i], holders[j]].sort();
-        const id = `${from}|${to}`;
-        weights.set(id, (weights.get(id) ?? 0) + 1);
+        addEdge(holders[i], holders[j]);
       }
     }
   }

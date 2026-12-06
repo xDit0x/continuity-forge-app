@@ -110,10 +110,10 @@ modules:
       function: getTeamworkGraphAction
       actionVerb: GET
       description: >-
-        Returns hidden context for a set of issues: labels, owners, blocking
-        and related links, @mentioned people, collaboration weights,
-        bottlenecks and registered absences. Read-only. Optionally compares
-        the graph before and after a proposed distribution.
+        Returns hidden context for issues: labels, owners with names, blocking
+        and related links, mentions, collaboration weights, bottlenecks and
+        absences. Follows blocking links one hop. Read-only. Optionally compares
+        before/after a distribution.
       inputs:
         issueKeys:
           title: Issue keys
