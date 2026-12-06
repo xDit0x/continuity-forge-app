@@ -1,5 +1,5 @@
 import { createHandoverPage } from '../services/confluence';
-import { getIssuesByKeys, getUserDisplayName, reassignIssue } from '../services/jira';
+import { getIssuesByKeys, getUserDisplayName, reassignIssue, addIssueComment } from '../services/jira';
 import { generateHandoverNotes } from '../services/llm';
 
 /**
@@ -231,6 +231,35 @@ export const handover = async (req) => {
         .map((group) => group.name)
         .join(', ')}.`
     );
+  }
+
+  // Publish each issue's AI note as a Jira comment so the new owner sees the
+  // context where they work, not only in Confluence. This is best-effort:
+  // a failed comment is logged but never fails the handover, because the
+  // reassignment already happened by this point.
+  //
+  // Comments go out in waves of 5, like the reassignments, so 20 issues add
+  // ~4 waves instead of 20 sequential round trips (which could blow past the
+  // resolver time budget). `allSettled` keeps one bad issue from skipping the
+  // rest of its wave.
+  const comments = notes
+    .map(({ key, note }) => ({ key, note: String(note ?? '').trim() }))
+    .filter((item) => item.key && item.note);
+
+  for (let index = 0; index < comments.length; index += REASSIGN_CONCURRENCY) {
+    const wave = comments.slice(index, index + REASSIGN_CONCURRENCY);
+    const results = await Promise.allSettled(
+      wave.map(({ key, note }) => addIssueComment(key, note))
+    );
+
+    results.forEach((result, position) => {
+      if (result.status === 'rejected') {
+        console.error(
+          `[handover] could not add the note to ${wave[position].key}:`,
+          result.reason?.message
+        );
+      }
+    });
   }
 
   console.log(`[handover] page created in ${page.spaceKey}`);

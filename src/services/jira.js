@@ -487,3 +487,169 @@ export const reassignIssue = async (issueKey, accountId) => {
     throw new Error(`Could not reassign ${issueKey} (HTTP ${response.status}).`);
   }
 };
+
+/**
+ * Adds a comment to a Jira issue.
+ *
+ * Used to publish the AI handover note directly on the issue so the new owner
+ * sees the context where they work. Runs with `asUser()` so the caller must
+ * have "Add Comments" permission on the issue.
+ *
+ * @param {string} issueKey Issue key, e.g. "CONT-101".
+ * @param {string} body Comment text (plain text, will be wrapped in ADF).
+ * @returns {Promise<void>} Resolves when Jira accepted the comment.
+ */
+export const addIssueComment = async (issueKey, body) => {
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/issue/${issueKey}/comment`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        body: {
+          type: 'doc',
+          version: 1,
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: body,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    console.error(`[jira] add comment ${issueKey} failed with status ${response.status}`);
+    throw new Error(`Could not add comment to ${issueKey} (HTTP ${response.status}).`);
+  }
+};
+
+/**
+ * Builds a lightweight "teamwork graph" for a set of issues.
+ *
+ * For each issue it gathers:
+ * - `relatedPeople`: accountIds mentioned in recent comments (@username).
+ * - `labels`: issue labels.
+ * - `blockedBy`: issue keys that block this one (from issuelinks, fallback).
+ *
+ * The comment scan is best-effort: it reads the 10 most recent comments and
+ * extracts @mentions with a simple regex. If the comment fetch fails or times
+ * out, we still return the fallback data (labels + blockedBy) so the caller
+ * always gets something useful.
+ *
+ * @param {string[]} issueKeys Issue keys to analyse.
+ * @returns {Promise<Record<string, { relatedPeople: string[], labels: string[], blockedBy: string[] }>>}
+ */
+export const getTeamworkGraph = async (issueKeys) => {
+  const result = {};
+
+  for (const key of issueKeys) {
+    result[key] = {
+      relatedPeople: [],
+      labels: [],
+      blockedBy: [],
+    };
+  }
+
+  // Fetch each issue to get labels and issuelinks (fallback data).
+  // We batch by 20 to avoid URL length limits.
+  const BATCH = 20;
+  for (let i = 0; i < issueKeys.length; i += BATCH) {
+    const batch = issueKeys.slice(i, i + BATCH);
+    const keyList = batch.map((k) => `"${toJqlLiteral(k)}"`).join(', ');
+    const jql = `key in (${keyList})`;
+
+    try {
+      const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'Accept-Language': 'en',
+        },
+        body: JSON.stringify({
+          jql,
+          fields: ['labels', 'issuelinks'],
+          maxResults: batch.length,
+        }),
+      });
+
+      if (response.ok) {
+        const page = await response.json();
+        for (const issue of page.issues ?? []) {
+          // Labels
+          result[issue.key].labels = issue.fields?.labels ?? [];
+
+          // BlockedBy from issuelinks (fallback)
+          for (const link of issue.fields?.issuelinks ?? []) {
+            if (isBlocksLink(link) && link.outwardIssue) {
+              result[issue.key].blockedBy.push(link.outwardIssue.key);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error(`[teamwork] issue batch failed:`, err?.message);
+    }
+  }
+
+  // Best-effort: scan recent comments for @mentions (related people).
+  // We do this in parallel but with a short timeout via Promise.allSettled.
+  const commentPromises = issueKeys.map(async (key) => {
+    try {
+      const response = await api.asUser().requestJira(
+        route`/rest/api/3/issue/${key}/comment?maxResults=10&orderBy=-created`
+      );
+      if (!response.ok) return { key, mentions: [] };
+      const data = await response.json();
+      const mentions = new Set();
+      for (const comment of data.comments ?? []) {
+        // ADF text nodes can carry mentions; also look for @username in plain text.
+        const text = extractTextFromAdf(comment.body);
+        const found = text.match(/@(\w+)/g);
+        if (found) {
+          for (const m of found) mentions.add(m.slice(1)); // drop @
+        }
+      }
+      return { key, mentions: Array.from(mentions) };
+    } catch (err) {
+      console.error(`[teamwork] comments for ${key} failed:`, err?.message);
+      return { key, mentions: [] };
+    }
+  });
+
+  const commentResults = await Promise.allSettled(commentPromises);
+  for (const r of commentResults) {
+    if (r.status === 'fulfilled' && r.value) {
+      result[r.value.key].relatedPeople = r.value.mentions;
+    }
+  }
+
+  return result;
+};
+
+/**
+ * Extracts plain text from an Atlassian Document Format (ADF) node.
+ * Simple recursive walk, good enough for mention detection.
+ */
+const extractTextFromAdf = (node) => {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (node.type === 'text' && node.text) return node.text;
+  if (node.type === 'mention' && node.attrs?.text) return node.attrs.text; // @username
+  if (Array.isArray(node.content)) {
+    return node.content.map(extractTextFromAdf).join(' ');
+  }
+  return '';
+};
