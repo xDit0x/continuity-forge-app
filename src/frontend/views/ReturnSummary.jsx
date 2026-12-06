@@ -99,6 +99,22 @@ const absenceStatus = (absence) => {
   return { label: `back since ${formatDate(dayAfter(absence.to))}`, appearance: 'success' };
 };
 
+
+/**
+ * Banner title for the summary, depending on where the person is today.
+ * Same three cases as `absenceStatus`, so badge and title never disagree.
+ */
+const summaryTitle = (absence) => {
+  const today = todayIso();
+  if (today < absence.from) {
+    return `${absence.assigneeName} has not left yet. Here is what will be waiting`;
+  }
+  if (today <= absence.to) {
+    return `${absence.assigneeName} is still away. Here is what happened so far`;
+  }
+  return `Welcome back, ${absence.assigneeName}! Here is what you missed`;
+};
+
 /** Stable id of an absence (same person + start date = same absence). */
 const absenceId = (absence) => `${absence.assignee}:${absence.from}`;
 
@@ -395,7 +411,7 @@ const ReturnSummary = () => {
         <Stack space="space.300">
           <SectionMessage
             appearance="information"
-            title={`Welcome back, ${summarized.assigneeName}! Here is what you missed`}
+            title={summaryTitle(summarized)}
           >
             <Stack space="space.100">
               <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -453,7 +469,7 @@ const ReturnSummary = () => {
               />
             </SectionMessage>
           ) : null}
-          
+
           <Inline space="space.200" shouldWrap>
             <Kpi
               value={`${result.absentDays} days`}
