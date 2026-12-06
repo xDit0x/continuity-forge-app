@@ -247,6 +247,17 @@ export const handover = async (req) => {
     assignees.map(async (accountId) => [accountId, await getUserDisplayName(accountId)])
   );
 
+  // Start the duplicate-comment lookup now: it only needs the issue keys, so it
+  // overlaps with the reassignments and the note generation instead of adding
+  // another round trip at the end of the resolver.
+  const commentKeys = assignments
+    .map((item) => item.key)
+    .filter((key) => !skipCommentKeys.has(key));
+  const alreadyCommentedPromise =
+    commentKeys.length > 0
+      ? findIssuesWithContinuityComment(commentKeys)
+      : Promise.resolve(new Set());
+
   const reassigned = await reassignAll(assignments);
   const [notes, nameEntries] = await Promise.all([notesPromise, namesPromise]);
   const nameByAccount = new Map(nameEntries);
@@ -296,11 +307,7 @@ export const handover = async (req) => {
     .map(({ key, note }) => ({ key, note: String(note ?? '').trim() }))
     .filter((item) => item.key && item.note && !skipCommentKeys.has(item.key));
 
-  let alreadyCommented = new Set();
-  if (candidates.length > 0) {
-    alreadyCommented = await findIssuesWithContinuityComment(candidates.map((item) => item.key));
-  }
-
+  const alreadyCommented = await alreadyCommentedPromise;
   const comments = candidates.filter((item) => !alreadyCommented.has(item.key));
 
   if (skipCommentKeys.size > 0) {
