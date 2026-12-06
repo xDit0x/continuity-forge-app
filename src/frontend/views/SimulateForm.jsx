@@ -569,19 +569,30 @@ const SimulateForm = ({ readOnly = false }) => {
 
           {/* Detail in tabs instead of one very long page. */}
           <Box xcss={cardStyle}>
-            {/* UI Kit only accepts a plain string as a Tab label, so the gold
-                cue lives just above the tab list: small, flat and aligned
-                with the tabs instead of a pill squeezed inside one. */}
-            <Box xcss={xcss({ paddingBottom: 'space.100' })}>
-              <Inline space="space.075" alignBlock="center">
-                <Text size="small" color="color.text.accent.yellow.bolder" weight="bold">
-                  ✦
-                </Text>
-                <Text size="small" color="color.text.accent.yellow.bolder" weight="medium">
-                  Next step: open Handover to distribute the work
-                </Text>
-              </Inline>
-            </Box>
+            {/* UI Kit only accepts a plain string as a Tab label, so the tab
+                itself cannot be styled. This gold call-to-action sits above
+                the tab list and jumps straight to Handover: it stays visible
+                while the user is on the read-only tabs and disappears once
+                Handover is already open. */}
+            {activeResultTab !== 2 && (
+              <Box xcss={xcss({ paddingBottom: 'space.150' })}>
+                <Inline spread="space-between" alignBlock="center" shouldWrap space="space.100">
+                  <Inline space="space.075" alignBlock="center">
+                    <Lozenge appearance="accent-yellow" isBold>
+                      Next step
+                    </Lozenge>
+                    <Text size="small" color="color.text.subtle">
+                      Distribute the work in Handover
+                    </Text>
+                  </Inline>
+                  <Button
+                    text="Open Handover →"
+                    appearance="warning"
+                    onClick={() => setActiveResultTab(2)}
+                  />
+                </Inline>
+              </Box>
+            )}
             <Tabs
               id={`${idPrefix}-results`}
               selected={activeResultTab}
