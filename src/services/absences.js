@@ -53,3 +53,12 @@ export const listAbsences = async () => {
     .filter(Boolean)
     .sort((a, b) => String(b.from).localeCompare(String(a.from)));
 };
+
+/**
+ * Reads one registered absence (same person + start date = same absence).
+ *
+ * @param {string} assignee Atlassian accountId.
+ * @param {string} from     ISO date.
+ * @returns {Promise<import('../types/contracts').AbsenceRecord | undefined>}
+ */
+export const getAbsence = async (assignee, from) => kvs.get(keyFor(assignee, from));

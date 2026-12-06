@@ -321,6 +321,7 @@ const SimulateForm = ({ readOnly = false }) => {
         from: simulatedRange.from,
         to: simulatedRange.to,
         handoverPageUrl: response?.confluencePageUrl ?? '',
+        handedOver: response?.reassigned ?? [],
       });
       setAbsenceStatus('saved');
     } catch (err) {

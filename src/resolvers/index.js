@@ -1,9 +1,10 @@
 import Resolver from '@forge/resolver';
-import { getAbsences, registerAbsence } from './absences';
+import { getAbsences, registerAbsence, recordHandBack } from './absences';
 import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
 import { suggestAssignees } from './suggest';
+import { handedOverStatus } from './handedOverStatus';
 import { getTeamworkGraph } from './teamworkGraph';
 
 const resolver = new Resolver();
@@ -25,6 +26,11 @@ resolver.define('returnSummary', returnSummary);
 resolver.define('registerAbsence', registerAbsence);
 resolver.define('listAbsences', getAbsences);
 resolver.define('suggestAssignees', suggestAssignees);
+
+// "Welcome back": current state of the handed-over issues (read-only).
+resolver.define('handedOverStatus', handedOverStatus);
+// "Welcome back": note who gave which issue back, and when.
+resolver.define('recordHandBack', recordHandBack);
 
 // Task 5: Teamwork Graph – hidden context (labels, mentions, blockers) per issue.
 resolver.define('getTeamworkGraph', getTeamworkGraph);
