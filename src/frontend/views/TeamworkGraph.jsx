@@ -231,6 +231,28 @@ Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
               onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
             />
           </Box>
+          {/** Comparison toggle - placed below issue keys for visibility */}
+          {showComparison ? (
+            <Inline space="space.100" alignBlock="center">
+              <Text>Proposed assignments: </Text>
+              <Textfield
+                id="proposed-assignments"
+                name="proposed-assignments"
+                placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
+                value={proposedAssignmentsInput}
+                onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
+              />
+              <Button appearance="secondary" onClick={runComparison}>
+                {isLoading ? 'Comparing…' : 'Run comparison'}
+              </Button>
+            </Inline>
+          ) : (
+            <Inline space="space.100" alignBlock="center">
+              <Lozenge appearance="subtle" onClick={() => setShowComparison(true)}>
+                Compare mode off
+              </Lozenge>
+            </Inline>
+          )}
           <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
             {isLoading ? 'Building…' : 'Build graph'}
           </Button>
