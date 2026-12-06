@@ -1,5 +1,5 @@
 import Resolver from '@forge/resolver';
-import { getAbsences, registerAbsence } from './absences';
+import { getAbsences, registerAbsence, recordHandBack } from './absences';
 import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
@@ -28,5 +28,7 @@ resolver.define('suggestAssignees', suggestAssignees);
 
 // "Welcome back": current state of the handed-over issues (read-only).
 resolver.define('handedOverStatus', handedOverStatus);
+
+resolver.define('recordHandBack', recordHandBack);
 
 export const handler = resolver.getDefinitions();

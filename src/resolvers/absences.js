@@ -1,4 +1,4 @@
-import { listAbsences, saveAbsence } from '../services/absences';
+import { getAbsence, listAbsences, saveAbsence } from '../services/absences';
 import { getUserDisplayName } from '../services/jira';
 import { validateAbsencePayload } from './absence';
 
@@ -68,4 +68,40 @@ export const getAbsences = async () => {
     console.error('[absences] list failed:', err?.message);
     throw new Error('Could not read the registered absences.');
   }
+};
+
+/**
+ * Notes in the absence record which issues were given back, by whom and when,
+ * so "Welcome back" can say "returned to you on ... by ...".
+ *
+ * @param {{ payload?: { assignee?: string, from?: string, keys?: string[] }, context?: object }} req
+ * @returns {Promise<import('../types/contracts').AbsenceRecord>} The updated record.
+ */
+export const recordHandBack = async (req) => {
+  const { assignee, from, keys } = req?.payload ?? {};
+
+  if (typeof assignee !== 'string' || typeof from !== 'string' || !Array.isArray(keys)) {
+    throw new Error('Missing hand-back data.');
+  }
+
+  const record = await getAbsence(assignee, from);
+  if (!record) {
+    throw new Error('This absence is not registered.');
+  }
+
+  // Only issues that were really handed over in this absence, and only once.
+  const handedOverKeys = new Set((record.handedOver ?? []).map((item) => item.key));
+  const alreadyBack = new Set((record.handedBack ?? []).map((item) => item.key));
+  const by = req?.context?.accountId ?? '';
+  const at = new Date().toISOString();
+
+  const newEntries = keys
+    .filter((key) => handedOverKeys.has(key) && !alreadyBack.has(key))
+    .map((key) => ({ key, by, at }));
+
+  record.handedBack = [...(record.handedBack ?? []), ...newEntries];
+  await saveAbsence(record);
+
+  console.log(`[absences] ${newEntries.length} issue(s) handed back for ${from}`);
+  return record;
 };

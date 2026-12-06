@@ -261,6 +261,23 @@ const ReturnSummary = () => {
         assignments: takeBackKeys.map((key) => ({ key, assignee: summarized.assignee })),
       });
       setTakeBackResult(response);
+
+            // Note it in the absence record, so "Welcome back" can show who gave
+      // what back and when. If this fails the issues are already reassigned,
+      // so we keep going and only lose the note.
+      try {
+        const updated = await invoke('recordHandBack', {
+          assignee: summarized.assignee,
+          from: summarized.from,
+          keys: takeBackKeys,
+        });
+        setSummarized(updated);
+        setAbsences((list) =>
+          list.map((absence) => (absenceId(absence) === absenceId(updated) ? updated : absence))
+        );
+      } catch (err) {
+        console.error('Could not record the hand-back:', err?.message);
+      }
     } catch (err) {
       setTakeBackError(err?.message || 'Could not take the work back.');
       setHandedStatus({});
@@ -283,6 +300,21 @@ const ReturnSummary = () => {
     setSelectedId('');
     setError('');
   };
+
+    // "Back with you" has two sources:
+  // 1. given back from Continuity -> stored in the record, with who and when;
+  // 2. given back directly in Jira -> not stored, but Jira says it is theirs now.
+  const backInApp = summarized?.handedBack ?? [];
+  const backInAppKeys = new Set(backInApp.map((item) => item.key));
+  const backInJira = (summarized?.handedOver ?? []).filter((item) => {
+    const info = handedStatus[item.key];
+    return (
+      Boolean(info) &&
+      !info.isDone &&
+      info.assigneeId === summarized.assignee &&
+      !backInAppKeys.has(item.key)
+    );
+  });
 
   const overdueCount = result
     ? result.openIssues.filter((issue) => isOverdue(issue.dueDate)).length
@@ -384,6 +416,44 @@ const ReturnSummary = () => {
             </Stack>
           </SectionMessage>
 
+                    {/* Back with you: issues already given back (from Continuity or in Jira). */}
+          {backInApp.length + backInJira.length > 0 ? (
+            <SectionMessage appearance="success" title="Back with you">
+              <DynamicTable
+                head={{
+                  cells: [
+                    { key: 'issue', content: 'Issue' },
+                    { key: 'how', content: 'How' },
+                    { key: 'by', content: 'By' },
+                    { key: 'when', content: 'When' },
+                  ],
+                }}
+                rows={[
+                  // Given back from Continuity: we know who and when.
+                  ...backInApp.map((item) => ({
+                    key: item.key,
+                    cells: [
+                      { key: 'issue', content: issueLink(item.key) },
+                      { key: 'how', content: <Lozenge appearance="success">Continuity</Lozenge> },
+                      { key: 'by', content: <User accountId={item.by} /> },
+                      { key: 'when', content: formatDate(item.at.slice(0, 10)) },
+                    ],
+                  })),
+                  // Given back directly in Jira: only Jira knows the details.
+                  ...backInJira.map((item) => ({
+                    key: item.key,
+                    cells: [
+                      { key: 'issue', content: issueLink(item.key) },
+                      { key: 'how', content: <Lozenge>Directly in Jira</Lozenge> },
+                      { key: 'by', content: '—' },
+                      { key: 'when', content: '—' },
+                    ],
+                  })),
+                ]}
+              />
+            </SectionMessage>
+          ) : null}
+          
           <Inline space="space.200" shouldWrap>
             <Kpi
               value={`${result.absentDays} days`}
