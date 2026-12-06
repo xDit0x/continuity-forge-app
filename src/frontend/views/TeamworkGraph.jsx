@@ -3,6 +3,7 @@ import { invoke } from '@forge/bridge';
 import {
   Box,
   Button,
+  CodeBlock,
   EmptyState,
   Heading,
   Inline,
