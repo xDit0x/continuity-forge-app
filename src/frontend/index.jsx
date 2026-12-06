@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import ForgeReconciler, {
   Box,
   Heading,
+  Icon,
   Inline,
   Lozenge,
   Stack,
@@ -20,17 +21,18 @@ import { APP_VERSION } from './version';
 /**
  * App shell: product header + native tabs.
  *
- * The Simulate tab keeps a blue "pill" so it never looks like a real action.
- * Its shade changes with the selection: a lighter blue while closed and a
- * darker blue while it is the open tab (the darkest blue token Forge exposes
- * in light mode). Native tabs still provide the underline/bold selected cue.
+ * Every tab is rendered as its own colored "pill" so the four screens are easy
+ * to tell apart at a glance, even when only the label is compared:
+ * - Simulate (what-if) -> blue;
+ * - Plan absence      -> green;
+ * - Welcome back      -> teal;
+ * - Teamwork graph   -> gold.
+ * The shade changes with the selection: the stronger accent colour while the
+ * tab is open, the softer one while closed. The pill content pairs a native
+ * UI Kit icon with the label and a small lozenge badge.
  */
 const App = () => {
   const [selected, setSelected] = useState(0);
-  const simulateBg =
-    selected === 0
-      ? 'color.background.accent.blue.bolder'
-      : 'color.background.accent.blue.subtle';
 
   return (
     <Stack space="space.300">
@@ -53,23 +55,137 @@ const App = () => {
           <Tab>
             <Box
               xcss={xcss({
-                backgroundColor: simulateBg,
+                backgroundColor:
+                  selected === 0
+                    ? 'color.background.accent.blue.bolder'
+                    : 'color.background.accent.blue.subtle',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
               })}
             >
               <Inline space="space.075" alignBlock="center">
-                <Text color="color.text.inverse" weight="medium">
+                <Text
+                  color={
+                    selected === 0
+                      ? 'color.text.inverse'
+                      : 'color.text.accent.blue.bolder'
+                  }
+                  weight="medium"
+                >
                   Simulate
                 </Text>
                 <Lozenge appearance="new">what-if</Lozenge>
               </Inline>
             </Box>
           </Tab>
-          <Tab>Plan absence</Tab>
-          <Tab>Welcome back</Tab>
-          <Tab>Teamwork graph</Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 1
+                    ? 'color.background.accent.green.bolder'
+                    : 'color.background.accent.green.subtle',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  icon="calendar"
+                  label=""
+                  size="small"
+                  color={
+                    selected === 1
+                      ? 'color.text.inverse'
+                      : 'color.text.accent.green.bolder'
+                  }
+                />
+                <Text
+                  color={
+                    selected === 1
+                      ? 'color.text.inverse'
+                      : 'color.text.accent.green.bolder'
+                  }
+                  weight="medium"
+                >
+                  Plan absence
+                </Text>
+                <Lozenge appearance="new">plan</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 2
+                    ? 'color.background.accent.teal.bolder'
+                    : 'color.background.accent.teal.subtle',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  icon="undo"
+                  label=""
+                  size="small"
+                  color={selected === 2 ? 'color.text.inverse' : 'color.text.accent.teal.bolder'}
+                />
+                <Text
+                  color={
+                    selected === 2
+                      ? 'color.text.inverse'
+                      : 'color.text.accent.teal.bolder'
+                  }
+                  weight="medium"
+                >
+                  Welcome back
+                </Text>
+                <Lozenge appearance="new">return</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 3
+                    ? 'color.background.accent.yellow.bolder'
+                    : 'color.background.accent.yellow.subtler',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  icon="people"
+                  label=""
+                  size="small"
+                  color={
+                    selected === 3
+                      ? 'color.text.inverse'
+                      : 'color.text.accent.yellow.bolder'
+                  }
+                />
+                <Text
+                  color={
+                    selected === 3
+                      ? 'color.text.inverse'
+                      : 'color.text.accent.yellow.bolder'
+                  }
+                  weight="medium"
+                >
+                  Teamwork graph
+                </Text>
+                <Lozenge appearance="new">graph</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
         </TabList>
 
         <TabPanel>
