@@ -194,6 +194,28 @@ Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
         <Text color="color.text.subtle">
           Who works with whom: collaboration links, bottlenecks and registered absences.
         </Text>
+        {/** Comparison toggle */}
+        {showComparison ? (
+          <Inline space="space.100" alignBlock="center">
+            <Text>Proposed assignments: </Text>
+            <Textfield
+              id="proposed-assignments"
+              name="proposed-assignments"
+              placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
+              value={proposedAssignmentsInput}
+              onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
+            />
+            <Button appearance="secondary" onClick={runComparison}>
+              {isLoading ? 'Comparing…' : 'Run comparison'}
+            </Button>
+          </Inline>
+        ) : (
+          <Inline space="space.100" alignBlock="center">
+            <Lozenge appearance="subtle" onClick={() => setShowComparison(true)}>
+              Compare mode off
+            </Lozenge>
+          </Inline>
+        )}
       </Stack>
 
       {/* ------------------------------- Form ------------------------------- */}
