@@ -47,6 +47,19 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const [graph, setGraph] = useState(null);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  const runTest = async () => {
+    setIsLoading(true);
+    try {
+      const res = await invoke('testTeamworkGraph');
+      setTestResult(res);
+    } catch (err) {
+      setError(err?.message || 'Test failed');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   // When a simulation hands us the affected issue keys, build the graph over
   // them right away, so the Teamwork tab is never empty during a demo.
@@ -276,6 +289,25 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
               </Stack>
             </Box>
           ) : null}
+
+          {/* ----------------------------- API Test ----------------------------- */}
+          <Stack space="space.150">
+            <Inline space="space.100" alignBlock="center">
+              <Button onClick={runTest} loading={isLoading}>
+                Test Teamwork Graph API
+              </Button>
+              {testResult && (
+                <Lozenge appearance={testResult.error ? 'removed' : 'success'}>
+                  {testResult.error ? 'Error' : 'Success'}
+                </Lozenge>
+              )}
+            </Inline>
+            {testResult && (
+              <Box xcss={cardStyle}>
+                <CodeBlock text={JSON.stringify(testResult, null, 2)} language="json" />
+              </Box>
+            )}
+          </Stack>
 
           {/* ---------------------------- Absences ---------------------------- */}
           {absenceEntries.length > 0 ? (

@@ -22,6 +22,45 @@ const SEARCH_FIELDS = ['summary', 'status', 'duedate', 'issuelinks'];
 const MAX_PAGES = 5;
 
 /**
+ * Tests the Teamwork Graph API (EAP) to check if it's available and working.
+ *
+ * @returns {Promise<object>} The raw TWG response.
+ */
+export const testTeamworkGraph = async () => {
+  const query = `
+    query {
+      atlassian {
+        work {
+          search(first: 1) {
+            edges {
+              node {
+                id
+                ... on JiraWorkItem {
+                  key
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const response = await api.asUser().requestTeamworkGraph(query);
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`[twg] API test failed with status ${response.status}: ${errorText}`);
+      return { status: response.status, error: errorText };
+    }
+    return await response.json();
+  } catch (err) {
+    console.error('[twg] API test threw exception:', err?.message);
+    return { error: err?.message };
+  }
+};
+
+/**
  * Maps a Jira status to a stable English label.
  *
  * Jira returns status names in the user's (or site's) language, so "Completado"

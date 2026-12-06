@@ -5,7 +5,7 @@ import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
 import { suggestAssignees } from './suggest';
 import { handedOverStatus } from './handedOverStatus';
-import { getTeamworkGraph } from './teamworkGraph';
+import { getTeamworkGraph, testTeamworkGraph } from './teamworkGraph';
 
 const resolver = new Resolver();
 
@@ -34,5 +34,6 @@ resolver.define('recordHandBack', recordHandBack);
 
 // Task 5: Teamwork Graph – hidden context (labels, mentions, blockers) per issue.
 resolver.define('getTeamworkGraph', getTeamworkGraph);
+resolver.define('testTeamworkGraph', testTeamworkGraph);
 
 export const handler = resolver.getDefinitions();

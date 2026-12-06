@@ -173,3 +173,10 @@ permissions:
     - read:space:confluence
     # Registered absences for "Welcome back" (Forge Key-Value Storage).
     - storage:app
+    # Teamwork Graph API (EAP/Preview) - traverses relationships across products.
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:project:atlassian
+    - read:graph:goal:atlassian

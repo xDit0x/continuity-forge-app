@@ -1,4 +1,4 @@
-import { getTeamworkGraph as fetchTeamworkGraph } from '../services/jira';
+import { getTeamworkGraph as fetchTeamworkGraph, testTeamworkGraph as runTwgTest } from '../services/jira';
 import { listAbsences } from '../services/absences';
 
 /**
@@ -48,4 +48,11 @@ export const getTeamworkGraph = async (req) => {
   });
 
   return await fetchTeamworkGraph(uniqueKeys, { proposedAssignments, absences });
+};
+
+/**
+ * Endpoint for testing the Teamwork Graph API availability.
+ */
+export const testTeamworkGraph = async () => {
+  return await runTwgTest();
 };
