@@ -569,6 +569,19 @@ const SimulateForm = ({ readOnly = false }) => {
 
           {/* Detail in tabs instead of one very long page. */}
           <Box xcss={cardStyle}>
+            {/* UI Kit only accepts a plain string as a Tab label, so the gold
+                cue lives just above the tab list: small, flat and aligned
+                with the tabs instead of a pill squeezed inside one. */}
+            <Box xcss={xcss({ paddingBottom: 'space.100' })}>
+              <Inline space="space.075" alignBlock="center">
+                <Text size="small" color="color.text.accent.yellow.bolder" weight="bold">
+                  ✦
+                </Text>
+                <Text size="small" color="color.text.accent.yellow.bolder" weight="medium">
+                  Next step: open Handover to distribute the work
+                </Text>
+              </Inline>
+            </Box>
             <Tabs
               id={`${idPrefix}-results`}
               selected={activeResultTab}
@@ -577,38 +590,7 @@ const SimulateForm = ({ readOnly = false }) => {
               <TabList>
                 <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
-                <Tab>
-                  {/* Modern gold pill: fully rounded, gold border and text,
-                      with a star + arrow for the "next step" feel. The
-                      background deepens and the shadow lifts when the tab is
-                      selected, so the real action stands out from the two
-                      read-only tabs. */}
-                  <Box
-                    xcss={xcss({
-                      backgroundColor:
-                        activeResultTab === 2
-                          ? 'color.background.accent.yellow.subtle'
-                          : 'color.background.accent.yellow.subtlest',
-                      borderColor: 'color.border.accent.yellow',
-                      borderStyle: 'solid',
-                      borderWidth: 'border.width',
-                      borderRadius: 'radius.full',
-                      paddingBlock: 'space.050',
-                      paddingInline: 'space.150',
-                      boxShadow: 'elevation.shadow.raised',
-                    })}
-                  >
-                    <Inline space="space.075" alignBlock="center">
-                      <Text color="color.text.accent.yellow.bolder" weight="bold">
-                        ✦
-                      </Text>
-                      <Text color="color.text.accent.yellow.bolder" weight="bold">
-                        Handover
-                      </Text>
-                      <Text color="color.text.accent.yellow.bolder">→</Text>
-                    </Inline>
-                  </Box>
-                </Tab>
+                <Tab>Handover</Tab>
               </TabList>
 
               <TabPanel>
