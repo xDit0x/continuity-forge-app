@@ -28,6 +28,12 @@ import { APP_VERSION } from './version';
  */
 const App = () => {
   const [selected, setSelected] = useState(0);
+  const [teamworkIssueKeys, setTeamworkIssueKeys] = useState([]);
+
+  /** Feeds the affected issue keys of a simulation into the Teamwork tab. */
+  const handleSimulated = (response) => {
+    setTeamworkIssueKeys((response?.affectedIssues ?? []).map((issue) => issue.key));
+  };
 
   return (
     <Stack space="space.300">
@@ -190,17 +196,17 @@ const App = () => {
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <SimulateForm readOnly />
+            <SimulateForm readOnly onSimulated={handleSimulated} />
           </Box>
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <SimulateForm />
+            <SimulateForm onSimulated={handleSimulated} />
           </Box>
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <TeamworkGraph />
+            <TeamworkGraph initialIssueKeys={teamworkIssueKeys} />
           </Box>
         </TabPanel>
       </Tabs>

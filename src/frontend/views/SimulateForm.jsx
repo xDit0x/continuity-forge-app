@@ -234,7 +234,7 @@ const Kpi = ({ value, label, borderColor }) => (
  * hand the work over. All data comes from the `simulate` and `handover`
  * resolvers through `invoke()`.
  */
-const SimulateForm = ({ readOnly = false }) => {
+const SimulateForm = ({ readOnly = false, onSimulated }) => {
   // Two instances may be mounted at once (one per top-level tab), so every
   // id/name is prefixed to avoid duplicate DOM ids.
   const idPrefix = readOnly ? 'simulate' : 'plan';
@@ -294,6 +294,9 @@ const SimulateForm = ({ readOnly = false }) => {
       // The person is stored too: the picker may change before the handover.
       setSimulatedRange({ from, to, assignee });
       setResult(response);
+      // Feed the affected issue keys to the Teamwork graph tab so it can
+      // build the graph over the issues that matter for this absence.
+      onSimulated?.(response);
     } catch (err) {
       setError(err?.message || 'Could not analyse this absence.');
     } finally {

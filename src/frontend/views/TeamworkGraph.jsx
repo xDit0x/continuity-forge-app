@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import {
   Box,
@@ -42,11 +42,54 @@ const cardStyle = xcss({
  * truth (labels, links, mentions, edges, bottlenecks, absences, `after`), so
  * Rovo and this screen share the exact same backend logic.
  */
-const TeamworkGraph = () => {
+const TeamworkGraph = ({ initialIssueKeys }) => {
   const [issueKeys, setIssueKeys] = useState('');
   const [graph, setGraph] = useState(null);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  // When a simulation hands us the affected issue keys, build the graph over
+  // them right away, so the Teamwork tab is never empty during a demo.
+  useEffect(() => {
+    const keys = (initialIssueKeys ?? [])
+      .map((key) => String(key ?? '').trim().toUpperCase())
+      .filter(Boolean);
+
+    if (keys.length === 0) {
+      setIssueKeys('');
+      return undefined;
+    }
+
+    const joined = keys.join(', ');
+    setIssueKeys(joined);
+
+    let cancelled = false;
+    const run = async () => {
+      setError('');
+      setGraph(null);
+      setIsLoading(true);
+      try {
+        const response = await invoke('getTeamworkGraph', { issueKeys: keys });
+        if (!cancelled) {
+          setGraph(response);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err?.message || 'Could not build the teamwork graph.');
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialIssueKeys]);
 
   const buildGraph = async () => {
     const keys = String(issueKeys ?? '')
