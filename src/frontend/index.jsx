@@ -14,6 +14,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import SimulateForm from './views/SimulateForm';
 import ReturnSummary from './views/ReturnSummary';
+import TeamworkGraph from './views/TeamworkGraph';
 import { APP_VERSION } from './version';
 
 /**
@@ -68,6 +69,7 @@ const App = () => {
           </Tab>
           <Tab>Plan absence</Tab>
           <Tab>Welcome back</Tab>
+          <Tab>Teamwork graph</Tab>
         </TabList>
 
         <TabPanel>
@@ -83,6 +85,11 @@ const App = () => {
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
             <ReturnSummary />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+            <TeamworkGraph />
           </Box>
         </TabPanel>
       </Tabs>
