@@ -218,17 +218,17 @@ const App = () => {
 
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+            <ReturnSummary />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
             <SimulateForm readOnly />
           </Box>
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
             <SimulateForm />
-          </Box>
-        </TabPanel>
-        <TabPanel>
-          <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <ReturnSummary />
           </Box>
         </TabPanel>
         <TabPanel>
