@@ -89,20 +89,21 @@ const simulationFrameStyle = xcss({
  * Gold call-to-action used to jump to the Handover tab.
  *
  * UI Kit's <Button> only exposes Atlassian appearances (no gold), so this is
- * a <Pressable> with design tokens: bright gold surface, dark gold text and a
- * bronze border. Hover/pressed use the matching yellow tokens, keeping the
- * interaction state visible and theme-safe.
+ * a <Pressable> with design tokens: soft gold surface (same family as the
+ * "Next step" lozenge), dark gold text and a light gold border. Hover/pressed
+ * use the matching yellow tokens, keeping the interaction state visible and
+ * theme-safe.
  */
 const goldButtonStyle = xcss({
   borderRadius: 'radius.medium',
   borderStyle: 'solid',
   borderWidth: 'border.width',
-  borderColor: 'color.border.accent.yellow',
+  borderColor: 'color.border.accent.yellow.subtle',
   ':hover': {
-    backgroundColor: 'color.background.accent.yellow.subtle.hovered',
+    backgroundColor: 'color.background.accent.yellow.subtler.hovered',
   },
   ':active': {
-    backgroundColor: 'color.background.accent.yellow.subtle.pressed',
+    backgroundColor: 'color.background.accent.yellow.subtler.pressed',
   },
 });
 
@@ -609,7 +610,7 @@ const SimulateForm = ({ readOnly = false }) => {
                   </Inline>
                   <Pressable
                     onClick={() => setActiveResultTab(2)}
-                    backgroundColor="color.background.accent.yellow.subtle"
+                    backgroundColor="color.background.accent.yellow.subtler"
                     paddingBlock="space.100"
                     paddingInline="space.200"
                     xcss={goldButtonStyle}
