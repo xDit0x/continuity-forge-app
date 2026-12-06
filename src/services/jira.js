@@ -615,12 +615,8 @@ export const getTeamworkGraph = async (issueKeys) => {
       const data = await response.json();
       const mentions = new Set();
       for (const comment of data.comments ?? []) {
-        // ADF text nodes can carry mentions; also look for @username in plain text.
-        const text = extractTextFromAdf(comment.body);
-        const found = text.match(/@(\w+)/g);
-        if (found) {
-          for (const m of found) mentions.add(m.slice(1)); // drop @
-        }
+        // Mentions are ADF nodes with `attrs.id` = accountId; collect those.
+        collectMentionIds(comment.body, mentions);
       }
       return { key, mentions: Array.from(mentions) };
     } catch (err) {
@@ -640,16 +636,29 @@ export const getTeamworkGraph = async (issueKeys) => {
 };
 
 /**
- * Extracts plain text from an Atlassian Document Format (ADF) node.
- * Simple recursive walk, good enough for mention detection.
+ * Collects the accountIds of @mentions inside an ADF (Atlassian Document
+ * Format) node.
+ *
+ * A mention is stored as `{ type: 'mention', attrs: { id: '<accountId>',
+ * text: '@Name' } }`, so `attrs.id` is the stable identifier we want — not the
+ * display name, which can change.
+ *
+ * @param {object} node ADF node (comment body, paragraph, etc.).
+ * @param {Set<string>} ids Set that receives every accountId found.
+ * @returns {void}
  */
-const extractTextFromAdf = (node) => {
-  if (!node) return '';
-  if (typeof node === 'string') return node;
-  if (node.type === 'text' && node.text) return node.text;
-  if (node.type === 'mention' && node.attrs?.text) return node.attrs.text; // @username
-  if (Array.isArray(node.content)) {
-    return node.content.map(extractTextFromAdf).join(' ');
+const collectMentionIds = (node, ids) => {
+  if (!node || typeof node !== 'object') {
+    return;
   }
-  return '';
+
+  if (node.type === 'mention' && node.attrs?.id) {
+    ids.add(node.attrs.id);
+  }
+
+  if (Array.isArray(node.content)) {
+    for (const child of node.content) {
+      collectMentionIds(child, ids);
+    }
+  }
 };
