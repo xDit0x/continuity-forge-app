@@ -21,15 +21,10 @@ import { APP_VERSION } from './version';
 /**
  * App shell: product header + native tabs.
  *
- * Every tab is rendered as its own colored "pill" so the four screens are easy
- * to tell apart at a glance, even when only the label is compared:
- * - Simulate (what-if) -> blue;
- * - Plan absence      -> green;
- * - Welcome back      -> teal;
- * - Teamwork graph   -> gold.
- * The shade changes with the selection: the stronger accent colour while the
- * tab is open, the softer one while closed. The pill content pairs a native
- * UI Kit icon with the label and a small lozenge badge.
+ * Every tab is rendered as its own pill. The unselected state uses a neutral
+ * gray so the four tabs do not fight visually; the selected one keeps a soft
+ * accent tint of its own hue. The pill content pairs a native UI Kit icon with
+ * the label and a small lozenge badge.
  */
 const App = () => {
   const [selected, setSelected] = useState(0);
@@ -57,8 +52,8 @@ const App = () => {
               xcss={xcss({
                 backgroundColor:
                   selected === 0
-                    ? 'color.background.accent.blue.bolder'
-                    : 'color.background.accent.blue.subtle',
+                    ? 'color.background.accent.blue.subtler'
+                    : 'color.background.accent.gray.subtle',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -68,8 +63,8 @@ const App = () => {
                 <Text
                   color={
                     selected === 0
-                      ? 'color.text.inverse'
-                      : 'color.text.accent.blue.bolder'
+                      ? 'color.text.accent.blue.bolder'
+                      : 'color.text.accent.gray.bolder'
                   }
                   weight="medium"
                 >
@@ -84,8 +79,8 @@ const App = () => {
               xcss={xcss({
                 backgroundColor:
                   selected === 1
-                    ? 'color.background.accent.green.bolder'
-                    : 'color.background.accent.green.subtle',
+                    ? 'color.background.accent.green.subtler'
+                    : 'color.background.accent.gray.subtle',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -98,15 +93,15 @@ const App = () => {
                   size="small"
                   color={
                     selected === 1
-                      ? 'color.text.inverse'
-                      : 'color.text.accent.green.bolder'
+                      ? 'color.text.accent.green.bolder'
+                      : 'color.text.accent.gray.bolder'
                   }
                 />
                 <Text
                   color={
                     selected === 1
-                      ? 'color.text.inverse'
-                      : 'color.text.accent.green.bolder'
+                      ? 'color.text.accent.green.bolder'
+                      : 'color.text.accent.gray.bolder'
                   }
                   weight="medium"
                 >
@@ -121,8 +116,8 @@ const App = () => {
               xcss={xcss({
                 backgroundColor:
                   selected === 2
-                    ? 'color.background.accent.teal.bolder'
-                    : 'color.background.accent.teal.subtle',
+                    ? 'color.background.accent.teal.subtler'
+                    : 'color.background.accent.gray.subtle',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -133,13 +128,13 @@ const App = () => {
                   icon="undo"
                   label=""
                   size="small"
-                  color={selected === 2 ? 'color.text.inverse' : 'color.text.accent.teal.bolder'}
+                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray.bolder'}
                 />
                 <Text
                   color={
                     selected === 2
-                      ? 'color.text.inverse'
-                      : 'color.text.accent.teal.bolder'
+                      ? 'color.text.accent.teal.bolder'
+                      : 'color.text.accent.gray.bolder'
                   }
                   weight="medium"
                 >
@@ -154,8 +149,8 @@ const App = () => {
               xcss={xcss({
                 backgroundColor:
                   selected === 3
-                    ? 'color.background.accent.yellow.bolder'
-                    : 'color.background.accent.yellow.subtler',
+                    ? 'color.background.accent.yellow.subtler'
+                    : 'color.background.accent.gray.subtle',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
@@ -168,15 +163,15 @@ const App = () => {
                   size="small"
                   color={
                     selected === 3
-                      ? 'color.text.inverse'
-                      : 'color.text.accent.yellow.bolder'
+                      ? 'color.text.accent.yellow.bolder'
+                      : 'color.text.accent.gray.bolder'
                   }
                 />
                 <Text
                   color={
                     selected === 3
-                      ? 'color.text.inverse'
-                      : 'color.text.accent.yellow.bolder'
+                      ? 'color.text.accent.yellow.bolder'
+                      : 'color.text.accent.gray.bolder'
                   }
                   weight="medium"
                 >
