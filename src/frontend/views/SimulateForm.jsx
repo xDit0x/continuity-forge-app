@@ -578,28 +578,34 @@ const SimulateForm = ({ readOnly = false }) => {
                 <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
                 <Tab>
-                  {/* Same "pill" treatment as the main Simulate tab, but green
-                      and labelled "next step" so the real action stands out
-                      from the two read-only tabs. */}
+                  {/* Modern gold pill: fully rounded, gold border and text,
+                      with a star + arrow for the "next step" feel. The
+                      background deepens and the shadow lifts when the tab is
+                      selected, so the real action stands out from the two
+                      read-only tabs. */}
                   <Box
                     xcss={xcss({
                       backgroundColor:
                         activeResultTab === 2
-                          ? 'color.background.accent.green.bolder'
-                          : 'color.background.accent.green.subtle',
-                      borderRadius: 'radius.small',
+                          ? 'color.background.accent.yellow.subtle'
+                          : 'color.background.accent.yellow.subtlest',
+                      borderColor: 'color.border.accent.yellow',
+                      borderStyle: 'solid',
+                      borderWidth: 'border.width',
+                      borderRadius: 'radius.full',
                       paddingBlock: 'space.050',
-                      paddingInline: 'space.100',
+                      paddingInline: 'space.150',
+                      boxShadow: 'elevation.shadow.raised',
                     })}
                   >
                     <Inline space="space.075" alignBlock="center">
-                      <Text
-                        color={activeResultTab === 2 ? 'color.text.inverse' : 'color.text'}
-                        weight="medium"
-                      >
+                      <Text color="color.text.accent.yellow.bolder" weight="bold">
+                        ✦
+                      </Text>
+                      <Text color="color.text.accent.yellow.bolder" weight="bold">
                         Handover
                       </Text>
-                      <Lozenge appearance="new">next step</Lozenge>
+                      <Text color="color.text.accent.yellow.bolder">→</Text>
                     </Inline>
                   </Box>
                 </Tab>
