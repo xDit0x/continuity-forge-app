@@ -521,6 +521,15 @@ export const reassignIssue = async (issueKey, accountId) => {
 };
 
 /**
+ * Marker included in every comment Continuity posts.
+ *
+ * The handover uses it to detect issues that already received their note, so
+ * running the same handover twice does not spam the issue with duplicates.
+ * JQL `comment ~ "..."` matches this text.
+ */
+export const CONTINUITY_COMMENT_MARKER = 'Continuity AI';
+
+/**
  * Adds a comment to a Jira issue.
  *
  * Used to publish the AI handover note directly on the issue so the new owner
@@ -529,9 +538,25 @@ export const reassignIssue = async (issueKey, accountId) => {
  *
  * @param {string} issueKey Issue key, e.g. "CONT-101".
  * @param {string} body Comment text (plain text, will be wrapped in ADF).
+ * @param {string} [heading] Optional bold first line, e.g. the Continuity
+ *   signature. Kept as a separate ADF paragraph so it reads as a title.
  * @returns {Promise<void>} Resolves when Jira accepted the comment.
  */
-export const addIssueComment = async (issueKey, body) => {
+export const addIssueComment = async (issueKey, body, heading = '') => {
+  const content = [];
+
+  if (heading) {
+    content.push({
+      type: 'paragraph',
+      content: [{ type: 'text', text: heading, marks: [{ type: 'strong' }] }],
+    });
+  }
+
+  content.push({
+    type: 'paragraph',
+    content: [{ type: 'text', text: body }],
+  });
+
   const response = await api.asUser().requestJira(
     route`/rest/api/3/issue/${issueKey}/comment`,
     {
@@ -545,17 +570,7 @@ export const addIssueComment = async (issueKey, body) => {
         body: {
           type: 'doc',
           version: 1,
-          content: [
-            {
-              type: 'paragraph',
-              content: [
-                {
-                  type: 'text',
-                  text: body,
-                },
-              ],
-            },
-          ],
+          content,
         },
       }),
     }
@@ -568,34 +583,101 @@ export const addIssueComment = async (issueKey, body) => {
 };
 
 /**
- * Builds a lightweight "teamwork graph" for a set of issues.
+ * Finds which of the given issues already have a Continuity comment.
  *
- * For each issue it gathers:
- * - `relatedPeople`: accountIds mentioned in recent comments (@username).
+ * Uses a single JQL text search (`comment ~ "Continuity AI"`) instead of one
+ * comment request per issue: a handover can touch 20 issues and the resolver
+ * budget is 25 seconds. Best-effort: on failure it returns an empty set, so the
+ * handover still posts the comments (a possible duplicate is better than a
+ * missing note).
+ *
+ * @param {string[]} issueKeys Issue keys to check.
+ * @returns {Promise<Set<string>>} Keys that already have a Continuity comment.
+ */
+export const findIssuesWithContinuityComment = async (issueKeys) => {
+  if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
+    return new Set();
+  }
+
+  const keyList = issueKeys.map((key) => `"${toJqlLiteral(key)}"`).join(', ');
+  const jql = `key in (${keyList}) AND comment ~ "${CONTINUITY_COMMENT_MARKER}"`;
+
+  try {
+    const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        jql,
+        fields: ['key'],
+        maxResults: issueKeys.length,
+      }),
+    });
+
+    if (!response.ok) {
+      console.error(`[jira] duplicate comment search failed with status ${response.status}`);
+      return new Set();
+    }
+
+    const page = await response.json();
+    return new Set((page.issues ?? []).map((issue) => issue.key));
+  } catch (err) {
+    console.error('[jira] duplicate comment search failed:', err?.message);
+    return new Set();
+  }
+};
+
+/**
+ * Builds the teamwork graph for a set of issues.
+ *
+ * Per issue it collects:
  * - `labels`: issue labels.
- * - `blockedBy`: issue keys that block this one (from issuelinks, fallback).
+ * - `assignee`: accountId of the current owner ('' when unassigned).
+ * - `blockedBy`: keys of issues that block this one (inward "is blocked by").
+ * - `blocks`: keys of issues this one blocks (outward "blocks").
+ * - `related`: other links (`relates to`, `duplicates`, ...) with their type.
+ * - `relatedPeople`: accountIds mentioned in the 10 most recent comments.
  *
- * The comment scan is best-effort: it reads the 10 most recent comments and
- * extracts @mentions with a simple regex. If the comment fetch fails or times
- * out, we still return the fallback data (labels + blockedBy) so the caller
- * always gets something useful.
+ * On top of the per-issue map it derives:
+ * - `people`: every assignee/mentioned person, the issues linked to them and
+ *   their registered absence (when there is one).
+ * - `edges`: collaboration weights (how many issues two people share).
+ * - `bottlenecks`: people whose issues block (or are blocked by) the most.
+ *
+ * When `options.proposedAssignments` is given, `after` repeats people, edges
+ * and bottlenecks after applying that distribution, so a caller can compare
+ * the current graph with the proposed handover.
+ *
+ * Comment scanning is best-effort: a failed fetch leaves `relatedPeople` empty
+ * but never fails the whole graph.
  *
  * @param {string[]} issueKeys Issue keys to analyse.
- * @returns {Promise<Record<string, { relatedPeople: string[], labels: string[], blockedBy: string[] }>>}
+ * @param {{
+ *   proposedAssignments?: { key: string, assignee: string }[],
+ *   absences?: { assignee: string, from: string, to: string }[]
+ * }} [options]
+ * @returns {Promise<object>} Teamwork graph.
  */
-export const getTeamworkGraph = async (issueKeys) => {
-  const result = {};
+export const getTeamworkGraph = async (issueKeys, options = {}) => {
+  const { proposedAssignments = [], absences = [] } = options;
 
+  /** @type {Record<string, object>} */
+  const issues = {};
   for (const key of issueKeys) {
-    result[key] = {
-      relatedPeople: [],
+    issues[key] = {
       labels: [],
+      assignee: '',
       blockedBy: [],
+      blocks: [],
+      related: [],
+      relatedPeople: [],
     };
   }
 
-  // Fetch each issue to get labels and issuelinks (fallback data).
-  // We batch by 20 to avoid URL length limits.
+  // Fetch labels, links and assignee in batches of 20.
   const BATCH = 20;
   for (let i = 0; i < issueKeys.length; i += BATCH) {
     const batch = issueKeys.slice(i, i + BATCH);
@@ -612,7 +694,7 @@ export const getTeamworkGraph = async (issueKeys) => {
         },
         body: JSON.stringify({
           jql,
-          fields: ['labels', 'issuelinks'],
+          fields: ['labels', 'issuelinks', 'assignee'],
           maxResults: batch.length,
         }),
       });
@@ -620,19 +702,33 @@ export const getTeamworkGraph = async (issueKeys) => {
       if (response.ok) {
         const page = await response.json();
         for (const issue of page.issues ?? []) {
-          // Labels
-          result[issue.key].labels = issue.fields?.labels ?? [];
+          const target = issues[issue.key];
+          if (!target) continue;
 
-          // BlockedBy from issuelinks (fallback)
+          target.labels = issue.fields?.labels ?? [];
+          target.assignee = issue.fields?.assignee?.accountId ?? '';
+
           for (const link of issue.fields?.issuelinks ?? []) {
-            if (isBlocksLink(link) && link.outwardIssue) {
-              result[issue.key].blockedBy.push(link.outwardIssue.key);
+            const typeName = String(link?.type?.name ?? '').toLowerCase();
+
+            if (typeName === 'blocks') {
+              if (link.outwardIssue?.key) target.blocks.push(link.outwardIssue.key);
+              if (link.inwardIssue?.key) target.blockedBy.push(link.inwardIssue.key);
+            } else {
+              const other = link.outwardIssue ?? link.inwardIssue;
+              if (other?.key) {
+                target.related.push({
+                  key: other.key,
+                  type: typeName || 'relates',
+                  direction: link.outwardIssue ? 'outward' : 'inward',
+                });
+              }
             }
           }
         }
       }
     } catch (err) {
-      console.error(`[teamwork] issue batch failed:`, err?.message);
+      console.error('[teamwork] issue batch failed:', err?.message);
     }
   }
 
@@ -660,11 +756,125 @@ export const getTeamworkGraph = async (issueKeys) => {
   const commentResults = await Promise.allSettled(commentPromises);
   for (const r of commentResults) {
     if (r.status === 'fulfilled' && r.value) {
-      result[r.value.key].relatedPeople = r.value.mentions;
+      issues[r.value.key].relatedPeople = r.value.mentions;
     }
   }
 
-  return result;
+  // Absences indexed by accountId (only the people in this graph matter).
+  const absenceByAccount = {};
+  for (const record of absences) {
+    if (record?.assignee) {
+      absenceByAccount[record.assignee] = { from: record.from, to: record.to };
+    }
+  }
+
+  const assigneeByKey = {};
+  for (const key of issueKeys) {
+    assigneeByKey[key] = issues[key].assignee;
+  }
+
+  const before = buildGraphSnapshot(issueKeys, issues, assigneeByKey, absenceByAccount);
+
+  let after = null;
+  if (Array.isArray(proposedAssignments) && proposedAssignments.length > 0) {
+    const afterAssignees = { ...assigneeByKey };
+    for (const item of proposedAssignments) {
+      if (item?.key && item?.assignee && issues[item.key]) {
+        afterAssignees[item.key] = item.assignee;
+      }
+    }
+    after = buildGraphSnapshot(issueKeys, issues, afterAssignees, absenceByAccount);
+  }
+
+  return {
+    issues,
+    people: before.people,
+    edges: before.edges,
+    bottlenecks: before.bottlenecks,
+    absences: absenceByAccount,
+    after,
+  };
+};
+
+/**
+ * Derives people, collaboration edges and bottlenecks from the issue map.
+ *
+ * Kept separate so `getTeamworkGraph` can build the same snapshot twice: once
+ * with the current owners and once with a proposed distribution.
+ *
+ * @param {string[]} issueKeys Issue keys in the graph.
+ * @param {Record<string, object>} issues Per-issue data.
+ * @param {Record<string, string>} assigneeByKey Current owner per issue.
+ * @param {Record<string, { from: string, to: string }>} absenceByAccount
+ * @returns {{ people: object, edges: object[], bottlenecks: object[] }}
+ */
+const buildGraphSnapshot = (issueKeys, issues, assigneeByKey, absenceByAccount) => {
+  /** @type {Record<string, { issues: string[], absent: boolean, absence: object|null }>} */
+  const people = {};
+
+  const linkPerson = (accountId, key) => {
+    if (!accountId) return;
+    if (!people[accountId]) {
+      people[accountId] = {
+        issues: [],
+        absent: Boolean(absenceByAccount[accountId]),
+        absence: absenceByAccount[accountId] ?? null,
+      };
+    }
+    if (!people[accountId].issues.includes(key)) {
+      people[accountId].issues.push(key);
+    }
+  };
+
+  for (const key of issueKeys) {
+    linkPerson(assigneeByKey[key], key);
+    for (const person of issues[key].relatedPeople ?? []) {
+      linkPerson(person, key);
+    }
+  }
+
+  // Collaboration edges: two people share an issue.
+  const weights = new Map();
+  for (const key of issueKeys) {
+    const holders = Object.keys(people).filter((accountId) =>
+      people[accountId].issues.includes(key)
+    );
+    for (let i = 0; i < holders.length; i += 1) {
+      for (let j = i + 1; j < holders.length; j += 1) {
+        const [from, to] = [holders[i], holders[j]].sort();
+        const id = `${from}|${to}`;
+        weights.set(id, (weights.get(id) ?? 0) + 1);
+      }
+    }
+  }
+
+  const edges = Array.from(weights.entries())
+    .map(([id, weight]) => {
+      const [from, to] = id.split('|');
+      return { from, to, weight };
+    })
+    .sort((a, b) => b.weight - a.weight);
+
+  // Bottlenecks: issues that block / are blocked by others, per owner.
+  const stats = {};
+  for (const key of issueKeys) {
+    const accountId = assigneeByKey[key];
+    if (!accountId) continue;
+    if (!stats[accountId]) {
+      stats[accountId] = { accountId, blocking: 0, blocked: 0, total: 0 };
+    }
+    const blocking = (issues[key].blocks ?? []).length;
+    const blocked = (issues[key].blockedBy ?? []).length;
+    stats[accountId].blocking += blocking;
+    stats[accountId].blocked += blocked;
+    stats[accountId].total += blocking + blocked;
+  }
+
+  const bottlenecks = Object.values(stats)
+    .filter((entry) => entry.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  return { people, edges, bottlenecks };
 };
 
 /**

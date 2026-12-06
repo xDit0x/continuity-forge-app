@@ -63,6 +63,28 @@ const parseIssueKeys = (value) => {
 };
 
 /**
+ * Parses optional "KEY=accountId" pairs for the before/after graph.
+ *
+ * Rovo inputs are strings, so a proposed distribution arrives as
+ * `"ITO-1=5b10..., ITO-2=5b10..."`. Anything malformed is ignored: the graph
+ * still renders with the current owners.
+ *
+ * @param {unknown} value Raw input.
+ * @returns {{ key: string, assignee: string }[]}
+ */
+const parseProposedAssignments = (value) => {
+  return String(value ?? '')
+    .split(',')
+    .map((pair) => pair.trim())
+    .filter(Boolean)
+    .map((pair) => {
+      const [key, assignee] = pair.split('=');
+      return { key: String(key ?? '').trim().toUpperCase(), assignee: String(assignee ?? '').trim() };
+    })
+    .filter((item) => item.key && item.assignee);
+};
+
+/**
  * `simulate-absence` tool.
  *
  * Answers "what happens if X is away from A to B?".
@@ -174,12 +196,14 @@ export const suggestAssigneesAction = async (payload = {}, context = {}) => {
 /**
  * `get-teamwork-graph` tool.
  *
- * Returns hidden context for a set of issues: labels, @mentioned people in
- * recent comments, and blocking issues (from issuelinks). Read-only.
+ * Returns hidden context for a set of issues: labels, owners, blocking and
+ * related links, @mentioned people, collaboration weights, bottlenecks and
+ * registered absences. Optionally accepts a proposed distribution to return
+ * the graph after that handover. Read-only.
  *
  * @param {object} payload Rovo inputs.
  * @param {{ principal?: { accountId?: string } }} [context] Forge function context.
- * @returns {Promise<Record<string, { relatedPeople: string[], labels: string[], blockedBy: string[] }>>}
+ * @returns {Promise<object>} Teamwork graph.
  */
 export const getTeamworkGraphAction = async (payload = {}, context = {}) => {
   console.log(`[mcp] get-teamwork-graph invoked by ${context?.principal?.accountId ?? 'unknown'}`);
@@ -190,6 +214,8 @@ export const getTeamworkGraphAction = async (payload = {}, context = {}) => {
     throw new Error('I need at least one issue key, for example "ITO-9632".');
   }
 
+  const proposedAssignments = parseProposedAssignments(payload.assignments);
+
   // The resolver validates and deduplicates internally.
-  return getTeamworkGraph({ payload: { issueKeys } });
+  return getTeamworkGraph({ payload: { issueKeys, proposedAssignments } });
 };

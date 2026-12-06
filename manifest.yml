@@ -110,14 +110,24 @@ modules:
       function: getTeamworkGraphAction
       actionVerb: GET
       description: >-
-        Returns hidden context for a set of issues: labels, @mentioned people
-        in recent comments, and blocking issues (from issuelinks). Read-only.
+        Returns hidden context for a set of issues: labels, owners, blocking
+        and related links, @mentioned people, collaboration weights,
+        bottlenecks and registered absences. Read-only. Optionally compares
+        the graph before and after a proposed distribution.
       inputs:
         issueKeys:
           title: Issue keys
           type: string
           required: true
           description: Comma-separated keys, for example "ITO-9632, ITO-9631".
+        assignments:
+          title: Proposed assignments
+          type: string
+          required: false
+          description: >-
+            Optional comma-separated KEY=accountId pairs, for example
+            "ITO-9632=5b10ac8d82e05b22cc7d4ef5". Adds an `after` snapshot of
+            the graph with that distribution applied.
   function:
     - key: resolver
       handler: index.handler

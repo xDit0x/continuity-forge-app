@@ -1,21 +1,37 @@
 import { getTeamworkGraph as fetchTeamworkGraph } from '../services/jira';
+import { listAbsences } from '../services/absences';
 
 /**
  * Resolver for the "Teamwork Graph" feature (Task 5).
  *
  * The heavy lifting lives in the service (`src/services/jira.js`): it reads
- * labels and issuelinks (the fallback path) and best-effort scans the last
- * comments of each issue for @mentions. This resolver only validates the
- * payload and delegates.
+ * labels, issuelinks and assignees, and best-effort scans the last comments of
+ * each issue for @mentions. This resolver validates the payload, loads the
+ * registered absences (so the graph can flag who is away) and delegates.
  *
- * Input: `{ issueKeys: string[] }`.
- * Output: `Record<issueKey, { relatedPeople: string[], labels: string[], blockedBy: string[] }>`.
+ * Input: `{ issueKeys: string[], proposedAssignments?: { key, assignee }[] }`.
+ * Output:
+ * ```
+ * {
+ *   issues: Record<key, { labels, assignee, blockedBy, blocks, related, relatedPeople }>,
+ *   people: Record<accountId, { issues, absent, absence }>,
+ *   edges: { from, to, weight }[],
+ *   bottlenecks: { accountId, blocking, blocked, total }[],
+ *   absences: Record<accountId, { from, to }>,
+ *   after: { people, edges, bottlenecks } | null
+ * }
+ * ```
+ * `after` is only present when `proposedAssignments` is sent; it shows the
+ * graph as it would look after that distribution.
  *
- * @param {{ payload?: { issueKeys: string[] } }} req
- * @returns {Promise<Record<string, { relatedPeople: string[], labels: string[], blockedBy: string[] }>>}
+ * @param {{ payload?: { issueKeys: string[], proposedAssignments?: { key: string, assignee: string }[] } }} req
+ * @returns {Promise<object>} Teamwork graph.
  */
 export const getTeamworkGraph = async (req) => {
   const issueKeys = req?.payload?.issueKeys ?? [];
+  const proposedAssignments = Array.isArray(req?.payload?.proposedAssignments)
+    ? req.payload.proposedAssignments
+    : [];
 
   if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
     throw new Error('I need at least one issue key.');
@@ -24,5 +40,11 @@ export const getTeamworkGraph = async (req) => {
   // Deduplicate keys to avoid duplicate Jira reads.
   const uniqueKeys = [...new Set(issueKeys.map((key) => String(key)))];
 
-  return await fetchTeamworkGraph(uniqueKeys);
+  // Absences are optional context: a KVS hiccup must not break the graph.
+  const absences = await listAbsences().catch((err) => {
+    console.error('[teamwork] could not read registered absences:', err?.message);
+    return [];
+  });
+
+  return await fetchTeamworkGraph(uniqueKeys, { proposedAssignments, absences });
 };

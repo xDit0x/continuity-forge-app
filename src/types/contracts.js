@@ -93,10 +93,15 @@ export const RISK_LEVELS = Object.freeze({
  *
  * When both are present, `assignments` wins.
  *
+ * `skipCommentKeys` is optional and additive: those issues are still
+ * reassigned, but no AI comment is posted on them. The UI uses it for the
+ * per-issue "AI note" opt-out; omitting it keeps the previous behaviour.
+ *
  * @typedef {object} HandoverRequest
  * @property {HandoverAssignment[]} [assignments] One owner per issue.
  * @property {string[]}             [issueKeys]   Issues to reassign (legacy).
  * @property {string}               [assignee]    Single new owner (legacy).
+ * @property {string[]}             [skipCommentKeys] Issues that should not get the AI comment.
  */
 
 /**

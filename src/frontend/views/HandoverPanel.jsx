@@ -3,6 +3,7 @@ import { invoke } from '@forge/bridge';
 import {
   Box,
   Button,
+  Checkbox,
   Heading,
   HelperMessage,
   Inline,
@@ -87,6 +88,11 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
 
   /** issueKey -> accountId of the receiver. Nothing is assigned by default. */
   const [assignments, setAssignments] = useState({});
+  /**
+   * issueKey -> true when the user unchecked "AI note" for that issue.
+   * Those issues are still reassigned, but no comment is posted on them.
+   */
+  const [noteOptOut, setNoteOptOut] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -195,6 +201,19 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
         next[key] = option.value;
       } else {
         delete next[key];
+      }
+      return next;
+    });
+  };
+
+  /** Opt an issue out of (or back into) the AI comment. */
+  const toggleNote = (key, isChecked) => {
+    setNoteOptOut((current) => {
+      const next = { ...current };
+      if (isChecked) {
+        delete next[key];
+      } else {
+        next[key] = true;
       }
       return next;
     });
@@ -318,6 +337,11 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
       group.keys.map((key) => ({ key, assignee: group.id }))
     );
 
+    // Issues the user opted out of: reassigned, but without an AI comment.
+    const skipCommentKeys = handoverIssues
+      .map((issue) => issue.key)
+      .filter((key) => noteOptOut[key] && assignments[key]);
+
     if (preview) {
       // Preview only: show the distribution as if it had happened, but never
       // touch Jira or Confluence.
@@ -330,8 +354,11 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
     }
 
     try {
-      // HandoverRequest, `assignments` shape: no other fields.
-      const response = await invoke('handover', { assignments: assignmentList });
+      // HandoverRequest, `assignments` shape plus the per-issue comment opt-out.
+      const response = await invoke('handover', {
+        assignments: assignmentList,
+        skipCommentKeys,
+      });
       setSentGroups(groups);
       setResult(response);
       onComplete?.(response);
@@ -348,6 +375,7 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
     setReceivers([{ slot: nextSlot, id: '', name: '' }]);
     setNextSlot((slot) => slot + 1);
     setAssignments({});
+    setNoteOptOut({});
     setVisibleCount(PAGE_SIZE);
     setResult(null);
     setSentGroups([]);
@@ -534,7 +562,12 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
 
         {chosen.length === 0 ? (
           <HelperMessage>First pick at least one person in step 1.</HelperMessage>
-        ) : null}
+        ) : (
+          <HelperMessage>
+            Each issue gets an AI note as a Jira comment. Uncheck “AI note” to skip the comment for
+            that issue.
+          </HelperMessage>
+        )}
 
         {handoverIssues.slice(0, visibleCount).map((issue) => {
           const assignedId = assignments[issue.key];
@@ -546,17 +579,25 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
                   <Text weight="bold">{issue.key}</Text>
                   <Text>{issue.summary}</Text>
                 </Inline>
-                <Box xcss={selectBoxStyle}>
-                  <Select
-                    inputId={`assign-${issue.key}`}
-                    placeholder="Assign to…"
-                    options={receiverOptions}
-                    value={value}
-                    isClearable
-                    isDisabled={chosen.length === 0}
-                    onChange={(option) => assignIssue(issue.key, option)}
+                <Inline space="space.100" alignBlock="center">
+                  <Checkbox
+                    label="AI note"
+                    value={issue.key}
+                    defaultChecked={!noteOptOut[issue.key]}
+                    onChange={({ isChecked }) => toggleNote(issue.key, isChecked)}
                   />
-                </Box>
+                  <Box xcss={selectBoxStyle}>
+                    <Select
+                      inputId={`assign-${issue.key}`}
+                      placeholder="Assign to…"
+                      options={receiverOptions}
+                      value={value}
+                      isClearable
+                      isDisabled={chosen.length === 0}
+                      onChange={(option) => assignIssue(issue.key, option)}
+                    />
+                  </Box>
+                </Inline>
               </Inline>
             </Box>
           );

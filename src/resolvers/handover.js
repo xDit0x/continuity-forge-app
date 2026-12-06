@@ -1,5 +1,12 @@
 import { createHandoverPage } from '../services/confluence';
-import { getIssuesByKeys, getUserDisplayName, reassignIssue, addIssueComment } from '../services/jira';
+import {
+  getIssuesByKeys,
+  getUserDisplayName,
+  reassignIssue,
+  addIssueComment,
+  findIssuesWithContinuityComment,
+  CONTINUITY_COMMENT_MARKER,
+} from '../services/jira';
 import { generateHandoverNotes } from '../services/llm';
 
 /**
@@ -38,6 +45,37 @@ const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/;
  * and the site never sees a burst big enough to be throttled.
  */
 const REASSIGN_CONCURRENCY = 5;
+
+/** Pause before retrying a failed comment write. */
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Posts an issue comment, retrying once after a short pause.
+ *
+ * Comments are best-effort, but one transient failure should not lose the
+ * context for an issue. Two attempts keep the resolver inside its 25s budget.
+ *
+ * @param {string} issueKey Issue key.
+ * @param {string} note Comment body.
+ * @param {string} heading Bold first line (the Continuity signature).
+ * @returns {Promise<void>}
+ */
+const addCommentWithRetry = async (issueKey, note, heading) => {
+  try {
+    await addIssueComment(issueKey, note, heading);
+  } catch (firstError) {
+    await delay(300);
+    try {
+      await addIssueComment(issueKey, note, heading);
+    } catch (secondError) {
+      throw new Error(
+        `${secondError?.message ?? 'Comment failed.'} (first attempt: ${
+          firstError?.message ?? 'failed'
+        })`
+      );
+    }
+  }
+};
 
 /**
  * Validates the normalized assignment list.
@@ -176,6 +214,11 @@ export const handover = async (req) => {
     throw new Error(error);
   }
 
+  // Issues the user explicitly excluded from the AI comment (opt-out).
+  const skipCommentKeys = new Set(
+    Array.isArray(payload.skipCommentKeys) ? payload.skipCommentKeys.map(String) : []
+  );
+
   const siteUrl = req?.context?.siteUrl ?? '';
   const uniqueKeys = assignments.map((item) => item.key);
   const assignees = [...new Set(assignments.map((item) => item.assignee))];
@@ -238,18 +281,46 @@ export const handover = async (req) => {
   // a failed comment is logged but never fails the handover, because the
   // reassignment already happened by this point.
   //
+  // - `skipCommentKeys` lets the user opt out per issue in the panel.
+  // - Issues that already carry a Continuity comment are skipped, so repeating
+  //   a handover does not duplicate the note.
+  // - Every comment starts with the same bold signature and names the new
+  //   owner, which also covers manually picked assignees.
+  //
   // Comments go out in waves of 5, like the reassignments, so 20 issues add
   // ~4 waves instead of 20 sequential round trips (which could blow past the
   // resolver time budget). `allSettled` keeps one bad issue from skipping the
   // rest of its wave.
-  const comments = notes
+  const assignmentByKey = new Map(assignments.map((item) => [item.key, item.assignee]));
+  const candidates = notes
     .map(({ key, note }) => ({ key, note: String(note ?? '').trim() }))
-    .filter((item) => item.key && item.note);
+    .filter((item) => item.key && item.note && !skipCommentKeys.has(item.key));
+
+  let alreadyCommented = new Set();
+  if (candidates.length > 0) {
+    alreadyCommented = await findIssuesWithContinuityComment(candidates.map((item) => item.key));
+  }
+
+  const comments = candidates.filter((item) => !alreadyCommented.has(item.key));
+
+  if (skipCommentKeys.size > 0) {
+    console.log(`[handover] ${skipCommentKeys.size} issue(s) opted out of the AI comment`);
+  }
+  if (alreadyCommented.size > 0) {
+    console.log(
+      `[handover] skipped ${alreadyCommented.size} issue(s) that already had a ${CONTINUITY_COMMENT_MARKER} comment`
+    );
+  }
 
   for (let index = 0; index < comments.length; index += REASSIGN_CONCURRENCY) {
     const wave = comments.slice(index, index + REASSIGN_CONCURRENCY);
     const results = await Promise.allSettled(
-      wave.map(({ key, note }) => addIssueComment(key, note))
+      wave.map(({ key, note }) => {
+        const accountId = assignmentByKey.get(key) ?? '';
+        const ownerName = nameByAccount.get(accountId) || accountId || 'the new owner';
+        const heading = `🤖 ${CONTINUITY_COMMENT_MARKER} — handover to ${ownerName}`;
+        return addCommentWithRetry(key, note, heading);
+      })
     );
 
     results.forEach((result, position) => {
