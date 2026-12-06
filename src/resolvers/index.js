@@ -4,6 +4,7 @@ import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
 import { suggestAssignees } from './suggest';
+import { getTeamworkGraph } from './teamworkGraph';
 
 const resolver = new Resolver();
 
@@ -23,5 +24,8 @@ resolver.define('returnSummary', returnSummary);
 // listed by the "Welcome back" screen so nobody types their dates twice.
 resolver.define('registerAbsence', registerAbsence);
 resolver.define('suggestAssignees', suggestAssignees);
+
+// Task 5: Teamwork Graph – hidden context (labels, mentions, blockers) per issue.
+resolver.define('getTeamworkGraph', getTeamworkGraph);
 
 export const handler = resolver.getDefinitions();

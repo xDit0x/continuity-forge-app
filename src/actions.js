@@ -20,6 +20,7 @@ import { handover } from './resolvers/handover';
 import { returnSummary } from './resolvers/returnSummary';
 import { simulateAbsence } from './resolvers/simulate';
 import { suggestAssignees } from './resolvers/suggest';
+import { getTeamworkGraph } from './resolvers/teamworkGraph';
 import { getIssuesByKeys, resolveUserAccountId } from './services/jira';
 
 /**
@@ -168,4 +169,27 @@ export const suggestAssigneesAction = async (payload = {}, context = {}) => {
       })),
     },
   });
+};
+
+/**
+ * `get-teamwork-graph` tool.
+ *
+ * Returns hidden context for a set of issues: labels, @mentioned people in
+ * recent comments, and blocking issues (from issuelinks). Read-only.
+ *
+ * @param {object} payload Rovo inputs.
+ * @param {{ principal?: { accountId?: string } }} [context] Forge function context.
+ * @returns {Promise<Record<string, { relatedPeople: string[], labels: string[], blockedBy: string[] }>>}
+ */
+export const getTeamworkGraphAction = async (payload = {}, context = {}) => {
+  console.log(`[mcp] get-teamwork-graph invoked by ${context?.principal?.accountId ?? 'unknown'}`);
+
+  const issueKeys = parseIssueKeys(payload.issueKeys);
+
+  if (issueKeys.length === 0) {
+    throw new Error('I need at least one issue key, for example "ITO-9632".');
+  }
+
+  // The resolver validates and deduplicates internally.
+  return getTeamworkGraph({ payload: { issueKeys } });
 };
