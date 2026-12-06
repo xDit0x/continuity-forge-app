@@ -235,6 +235,8 @@ const SimulateForm = ({ readOnly = false }) => {
   // Changing this number remounts the UserPicker, which is the only way to
   // empty it: UI Kit's UserPicker keeps its selection internally.
   const [formKey, setFormKey] = useState(0);
+  // Which detail tab is open: 0 affected issues, 1 dependencies, 2 handover.
+  const [activeResultTab, setActiveResultTab] = useState(0);
 
   const resetSimulation = () => {
     setResult(null);
@@ -246,6 +248,7 @@ const SimulateForm = ({ readOnly = false }) => {
     setTo('');
     setIsHandedOver(false);
     setIsPreviewed(false);
+    setActiveResultTab(0);
     setFormKey((key) => key + 1);
   };
 
@@ -259,6 +262,7 @@ const SimulateForm = ({ readOnly = false }) => {
     setResult(null);
     setIsHandedOver(false);
     setIsLoading(true);
+    setActiveResultTab(0);
 
     try {
       const response = await invoke('simulate', { assignee, from, to });
@@ -565,11 +569,40 @@ const SimulateForm = ({ readOnly = false }) => {
 
           {/* Detail in tabs instead of one very long page. */}
           <Box xcss={cardStyle}>
-            <Tabs id={`${idPrefix}-results`}>
+            <Tabs
+              id={`${idPrefix}-results`}
+              selected={activeResultTab}
+              onChange={(index) => setActiveResultTab(index)}
+            >
               <TabList>
                 <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
-                <Tab>Handover</Tab>
+                <Tab>
+                  {/* Same "pill" treatment as the main Simulate tab, but green
+                      and labelled "next step" so the real action stands out
+                      from the two read-only tabs. */}
+                  <Box
+                    xcss={xcss({
+                      backgroundColor:
+                        activeResultTab === 2
+                          ? 'color.background.accent.green.bolder'
+                          : 'color.background.accent.green.subtle',
+                      borderRadius: 'radius.small',
+                      paddingBlock: 'space.050',
+                      paddingInline: 'space.100',
+                    })}
+                  >
+                    <Inline space="space.075" alignBlock="center">
+                      <Text
+                        color={activeResultTab === 2 ? 'color.text.inverse' : 'color.text'}
+                        weight="medium"
+                      >
+                        Handover
+                      </Text>
+                      <Lozenge appearance="new">next step</Lozenge>
+                    </Inline>
+                  </Box>
+                </Tab>
               </TabList>
 
               <TabPanel>

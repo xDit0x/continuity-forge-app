@@ -238,12 +238,15 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
 
       setLastSuggestions(suggestions);
 
-      // Add suggested receivers that are not already in the list.
+      // Add suggested receivers that are not already in the list. Empty
+      // placeholder rows are dropped first, so applying the AI does not leave
+      // an unused "Person 1" row above the suggested people.
       setReceivers((current) => {
-        const existingIds = new Set(current.map((r) => r.id).filter(Boolean));
-        const newReceivers = [...current];
+        const filled = current.filter((receiver) => receiver.id);
+        const existingIds = new Set(filled.map((receiver) => receiver.id));
+        const newReceivers = [...filled];
         let slot = current.length
-          ? Math.max(...current.map((r) => r.slot)) + 1
+          ? Math.max(...current.map((receiver) => receiver.slot)) + 1
           : 1;
         for (const suggestion of suggestions) {
           if (suggestion.assigneeAccountId && !existingIds.has(suggestion.assigneeAccountId)) {
@@ -254,6 +257,10 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
               name: suggestion.assigneeName,
             });
           }
+        }
+        // Safety net: never render a receiver section with zero rows.
+        if (newReceivers.length === 0) {
+          newReceivers.push({ slot: slot++, id: '', name: '' });
         }
         setNextSlot(slot);
         return newReceivers;
