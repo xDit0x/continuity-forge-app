@@ -11,6 +11,7 @@ import {
   Label,
   Link,
   Lozenge,
+  Pressable,
   ProgressBar,
   ProgressTracker,
   RequiredAsterisk,
@@ -82,6 +83,27 @@ const simulationFrameStyle = xcss({
   borderColor: 'color.border.accent.gray.subtle',
   borderRadius: 'radius.large',
   padding: 'space.250',
+});
+
+/**
+ * Gold call-to-action used to jump to the Handover tab.
+ *
+ * UI Kit's <Button> only exposes Atlassian appearances (no gold), so this is
+ * a <Pressable> with design tokens: bright gold surface, dark gold text and a
+ * bronze border. Hover/pressed use the matching yellow tokens, keeping the
+ * interaction state visible and theme-safe.
+ */
+const goldButtonStyle = xcss({
+  borderRadius: 'radius.medium',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderColor: 'color.border.accent.yellow',
+  ':hover': {
+    backgroundColor: 'color.background.accent.yellow.subtle.hovered',
+  },
+  ':active': {
+    backgroundColor: 'color.background.accent.yellow.subtle.pressed',
+  },
 });
 
 /* -------------------------------------------------------------------------- */
@@ -585,11 +607,17 @@ const SimulateForm = ({ readOnly = false }) => {
                       Distribute the work in Handover
                     </Text>
                   </Inline>
-                  <Button
-                    text="Open Handover →"
-                    appearance="warning"
+                  <Pressable
                     onClick={() => setActiveResultTab(2)}
-                  />
+                    backgroundColor="color.background.accent.yellow.subtle"
+                    paddingBlock="space.100"
+                    paddingInline="space.200"
+                    xcss={goldButtonStyle}
+                  >
+                    <Text color="color.text.accent.yellow.bolder" weight="bold">
+                      Open Handover →
+                    </Text>
+                  </Pressable>
                 </Inline>
               </Box>
             )}

@@ -5,4 +5,4 @@
  * (e.g. 5.11.0). Forge does not expose the deployed version to the
  * frontend, so we keep it here on purpose.
  */
-export const APP_VERSION = '6.33.0';
+export const APP_VERSION = '6.34.0';
