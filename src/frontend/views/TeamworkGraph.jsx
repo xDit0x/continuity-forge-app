@@ -64,7 +64,7 @@ const TeamworkGraph = () => {
     setIsLoading(true);
 
     try {
-      const response = await invoke('getTeamworkGraph', { payload: { issueKeys: keys } });
+      const response = await invoke('getTeamworkGraph', { issueKeys: keys });
       setGraph(response);
     } catch (err) {
       setError(err?.message || 'Could not build the teamwork graph.');
