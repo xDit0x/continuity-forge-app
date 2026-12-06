@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { invoke } from '@forge/bridge';
+import { availabilityOf } from '../utils/overlap';
 import {
   Box,
   Button,
@@ -80,7 +81,14 @@ const selectBoxStyle = xcss({ width: '240px' });
  * @param {boolean} [props.preview] When true, nothing is written: the
  *   distribution is shown as a preview only (used by the read-only simulator).
  */
-const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = false }) => {
+const HandoverPanel = ({
+  issues,
+  absentAssignee = '',
+  absences = [],
+  absenceRange = null,
+  onComplete,
+  preview = false,
+}) => {
   /**
    * People who receive work. `slot` is a stable id for each picker row (React
    * key); `id`/`name` stay empty until a person is chosen in that row.
@@ -111,6 +119,8 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
   const [lastSuggestions, setLastSuggestions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  // Per-row warnings in step 1, keyed by receiver slot: { 2: 'Ryan is away…' }.
+  const [receiverWarnings, setReceiverWarnings] = useState({});
   /** @type {[import('../../types/contracts').HandoverResponse | null, Function]} */
   const [result, setResult] = useState(null);
   /** Snapshot of the distribution that was sent, for the success screen. */
@@ -128,6 +138,19 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
 
   const chosen = receivers.filter((receiver) => receiver.id);
   const nameOf = (id) => chosen.find((receiver) => receiver.id === id)?.name || 'Person';
+
+  /** "2026-12-20" -> "20/12". */
+  const dayMonth = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+  /** Is this person away during the absence being planned? free | partial | away */
+  const availability = (accountId) =>
+    absenceRange
+      ? availabilityOf(accountId, absences, absenceRange.from, absenceRange.to)
+      : { level: 'free', clashes: [] };
+
+  /** "20/12 – 30/12" for the absences that clash. */
+  const clashText = (clashes) =>
+    clashes.map((absence) => `${dayMonth(absence.from)} – ${dayMonth(absence.to)}`).join(', ');
 
   /** Options of every "Asignar a…" dropdown. */
   const receiverOptions = chosen.map((receiver) => ({
@@ -159,6 +182,12 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
   const removeReceiver = (slot) => {
     const removed = receivers.find((receiver) => receiver.slot === slot);
     setReceivers((current) => current.filter((receiver) => receiver.slot !== slot));
+    // Its warning (if any) goes away with the row.
+    setReceiverWarnings((current) => {
+      const next = { ...current };
+      delete next[slot];
+      return next;
+    });
     if (removed?.id) {
       setAssignments((current) =>
         Object.fromEntries(Object.entries(current).filter(([, id]) => id !== removed.id))
@@ -178,6 +207,22 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
       setError('That person is already in the list.');
       return;
     }
+    if (newId && availability(newId).level === 'away') {
+      // Shown right under this row, not at the bottom of the panel.
+      setReceiverWarnings((current) => ({
+        ...current,
+        [slot]: `${user?.name ?? 'This person'} is away the whole time (${clashText(
+          availability(newId).clashes
+        )}). Pick someone else.`,
+      }));
+      return;
+    }
+    // A valid choice clears this row's warning.
+    setReceiverWarnings((current) => {
+      const next = { ...current };
+      delete next[slot];
+      return next;
+    });
     setError('');
 
     setReceivers((current) =>
@@ -267,7 +312,7 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
     setLastSuggestions([]);
 
     try {
-      const { suggestions } = await invoke('suggestAssignees', {
+      const { suggestions: rawSuggestions } = await invoke('suggestAssignees', {
         issues: handoverIssues.map((issue) => ({
           key: issue.key,
           summary: issue.summary,
@@ -277,12 +322,25 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
         excludeAccountId: absentAssignee,
       });
 
-      if (!Array.isArray(suggestions) || suggestions.length === 0) {
+      if (!Array.isArray(rawSuggestions) || rawSuggestions.length === 0) {
         setSuggestError('No suggestions were returned.');
         return;
       }
 
+      // Never suggest someone who is away during the whole absence.
+      const suggestions = rawSuggestions.filter(
+        (suggestion) =>
+          !suggestion.assigneeAccountId || availability(suggestion.assigneeAccountId).level !== 'away'
+      );
+      if (suggestions.length === 0) {
+        setSuggestError('Everyone the AI suggested is away during this absence.');
+        return;
+      }
+
       setLastSuggestions(suggestions);
+      // The receiver rows are rebuilt below, so old per-row warnings (e.g.
+      // "X is away the whole time") no longer belong to any row.
+      setReceiverWarnings({});
 
       // Add suggested receivers that are not already in the list. Empty
       // placeholder rows are dropped first, so applying the AI does not leave
@@ -546,22 +604,41 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
       <Stack space="space.150">
         <Heading size="small">1. Who receives the work?</Heading>
         {receivers.map((receiver, index) => (
-          <Inline key={receiver.slot} space="space.100" alignBlock="end" grow="fill">
+          <Stack key={receiver.slot} space="space.050">
+          <Inline space="space.100" alignBlock="end" grow="fill">
             <Box xcss={xcss({ flexGrow: 1 })}>
-              <UserPicker
-                name={`receiver-${receiver.slot}`}
-                label={`Person ${index + 1}`}
-                placeholder="Search by name or email"
-                // AI-suggested rows are created already filled. UserPicker is
-                // uncontrolled, so `defaultValue` seeds it on mount and the
-                // User chip below makes the selected person unmistakable.
-                defaultValue={receiver.id || undefined}
-                onChange={(user) => changeReceiver(receiver.slot, user)}
-              />
+              {/*
+                UserPicker is uncontrolled: it keeps whatever was typed and the
+                code cannot change it later (e.g. when the AI replaces people).
+                So it is only used to PICK someone; once a row has a person,
+                the row shows that person from our state, never stale text.
+              */}
+              {receiver.id ? (
+                <Stack space="space.050">
+                  <Text size="small" weight="bold">{`Person ${index + 1}`}</Text>
+                  <User accountId={receiver.id} />
+                </Stack>
+              ) : (
+                <UserPicker
+                  name={`receiver-${receiver.slot}`}
+                  label={`Person ${index + 1}`}
+                  placeholder="Search by name or email"
+                  onChange={(user) => changeReceiver(receiver.slot, user)}
+                />
+              )}
             </Box>
             {receiver.id ? (
+              // Empties the row (its issues become unassigned) so a new
+              // person can be picked.
+              <Button appearance="subtle" onClick={() => changeReceiver(receiver.slot, null)}>
+                Change
+              </Button>
+            ) : null}
+            {receiver.id && availability(receiver.id).level === 'partial' ? (
               <Box xcss={xcss({ paddingBlock: 'space.100' })}>
-                <User accountId={receiver.id} />
+                <Lozenge appearance="moved">
+                  {`Away ${clashText(availability(receiver.id).clashes)}`}
+                </Lozenge>
               </Box>
             ) : null}
             {receivers.length > 1 ? (
@@ -570,6 +647,12 @@ const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = fals
               </Button>
             ) : null}
           </Inline>
+          {receiverWarnings[receiver.slot] ? (
+            <SectionMessage appearance="warning">
+              <Text>{receiverWarnings[receiver.slot]}</Text>
+            </SectionMessage>
+          ) : null}
+          </Stack>
         ))}
         <Inline>
           <Button appearance="default" onClick={addReceiver}>

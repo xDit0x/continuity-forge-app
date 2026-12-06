@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import {
   Box,
@@ -261,6 +261,21 @@ const SimulateForm = ({ readOnly = false }) => {
   // Which detail tab is open: 0 affected issues, 1 dependencies, 2 handover.
   const [activeResultTab, setActiveResultTab] = useState(0);
 
+    // Registered absences, to warn about receivers who will also be away.
+  const [absences, setAbsences] = useState([]);
+
+  // Load them once when the screen opens. If it fails we simply show no
+  // warnings: the handover itself does not depend on this list.
+  /** Reads the registered absences (on open, and again before each analysis). */
+  const loadAbsences = () =>
+    invoke('listAbsences')
+      .then((list) => setAbsences(Array.isArray(list) ? list : []))
+      .catch(() => setAbsences([]));
+
+  useEffect(() => {
+    loadAbsences();
+  }, []);
+
   const resetSimulation = () => {
     setResult(null);
     setSimulatedRange(null);
@@ -288,6 +303,9 @@ const SimulateForm = ({ readOnly = false }) => {
     setActiveResultTab(0);
 
     try {
+      // Refresh the absence list: someone may have registered one since the
+      // screen was opened (e.g. in another tab).
+      loadAbsences();
       const response = await invoke('simulate', { assignee, from, to });
       // Range first: the results render as soon as `result` is set, and the
       // The "days" card reads the range.
@@ -682,6 +700,8 @@ const SimulateForm = ({ readOnly = false }) => {
                       key={result.explanation}
                       issues={result.affectedIssues}
                       absentAssignee={simulatedRange?.assignee ?? assignee}
+                      absences={absences}
+                      absenceRange={simulatedRange}
                       preview={readOnly}
                       onComplete={handleHandoverDone}
                     />
