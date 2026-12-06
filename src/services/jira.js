@@ -303,7 +303,7 @@ export const getIssuesByKeys = async (keys) => {
     },
     body: JSON.stringify({
       jql,
-      fields: ['summary', 'status', 'duedate'],
+      fields: ['summary', 'status', 'duedate', 'assignee'],
       maxResults: keys.length,
     }),
   });
@@ -320,6 +320,11 @@ export const getIssuesByKeys = async (keys) => {
     summary: issue.fields?.summary ?? '',
     status: englishStatus(issue),
     dueDate: issue.fields?.duedate ?? '',
+    // Status *category* is stable across projects ("Done", "Hecho", "Closed"
+    // all map to the category key "done"), unlike the status name.
+    isDone: isDone(issue),
+    // Who owns the issue right now (may differ from who got it in the handover).
+    assigneeId: issue.fields?.assignee?.accountId ?? '',
   }));
 };
 

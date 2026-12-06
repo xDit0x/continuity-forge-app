@@ -4,6 +4,7 @@ import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
 import { suggestAssignees } from './suggest';
+import { handedOverStatus } from './handedOverStatus';
 
 const resolver = new Resolver();
 
@@ -24,5 +25,8 @@ resolver.define('returnSummary', returnSummary);
 resolver.define('registerAbsence', registerAbsence);
 resolver.define('listAbsences', getAbsences);
 resolver.define('suggestAssignees', suggestAssignees);
+
+// "Welcome back": current state of the handed-over issues (read-only).
+resolver.define('handedOverStatus', handedOverStatus);
 
 export const handler = resolver.getDefinitions();

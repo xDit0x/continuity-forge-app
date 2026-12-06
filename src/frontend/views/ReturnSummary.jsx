@@ -3,6 +3,7 @@ import { invoke } from '@forge/bridge';
 import {
   Box,
   Button,
+  Checkbox,
   DynamicTable,
   EmptyState,
   Heading,
@@ -163,6 +164,14 @@ const ReturnSummary = () => {
   const [summarized, setSummarized] = useState(null);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  // "Take my work back": which handed-over issues the user ticked, and the
+  // result of giving them back.
+  const [takeBackKeys, setTakeBackKeys] = useState([]);
+  const [isTakingBack, setIsTakingBack] = useState(false);
+  const [takeBackResult, setTakeBackResult] = useState(null);
+  const [takeBackError, setTakeBackError] = useState('');
+  // Current state of each handed-over issue, by key: { 'EO-4': { isDone, assigneeId, ... } }.
+  const [handedStatus, setHandedStatus] = useState({});
 
   /** Reads the registered absences (also used by the "Refresh" button). */
   const loadAbsences = async () => {
@@ -194,6 +203,8 @@ const ReturnSummary = () => {
       setError('Pick who is coming back.');
       return;
     }
+    // A new summary starts with nothing ticked from the previous one.
+    clearTakeBack();
 
     setError('');
     setResult(null);
@@ -209,6 +220,17 @@ const ReturnSummary = () => {
       // Absence first: the results read it as soon as `result` is set.
       setSummarized(selected);
       setResult(response);
+            // Ask Jira how the handed-over issues are doing *now*. If this fails the
+      // summary is still useful, so we just show them without a state.
+      const handedKeys = (selected.handedOver ?? []).map((item) => item.key);
+      if (handedKeys.length > 0) {
+        try {
+          const { issues } = await invoke('handedOverStatus', { keys: handedKeys });
+          setHandedStatus(Object.fromEntries(issues.map((issue) => [issue.key, issue])));
+        } catch (err) {
+          setHandedStatus({});
+        }
+      }
     } catch (err) {
       setError(err?.message || 'Could not build the summary.');
     } finally {
@@ -216,7 +238,46 @@ const ReturnSummary = () => {
     }
   };
 
+  /** Ticks or unticks one handed-over issue. */
+  const toggleTakeBack = (key) => {
+    setTakeBackKeys((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
+    );
+  };
+
+  /**
+   * Gives the ticked issues back to the person who returned. It is just
+   * another handover, with that person as the new owner of every issue.
+   */
+  const handleTakeBack = async () => {
+    if (takeBackKeys.length === 0) {
+      setTakeBackError('Tick at least one issue.');
+      return;
+    }
+    setTakeBackError('');
+    setIsTakingBack(true);
+    try {
+      const response = await invoke('handover', {
+        assignments: takeBackKeys.map((key) => ({ key, assignee: summarized.assignee })),
+      });
+      setTakeBackResult(response);
+    } catch (err) {
+      setTakeBackError(err?.message || 'Could not take the work back.');
+      setHandedStatus({});
+    } finally {
+      setIsTakingBack(false);
+    }
+  };
+
+  /** Forgets the take-back state (new summary or reset). */
+  const clearTakeBack = () => {
+    setTakeBackKeys([]);
+    setTakeBackResult(null);
+    setTakeBackError('');
+  };
+
   const reset = () => {
+    clearTakeBack();
     setResult(null);
     setSummarized(null);
     setSelectedId('');
@@ -382,6 +443,76 @@ const ReturnSummary = () => {
               </Stack>
             </Box>
           </Inline>
+
+          {/* Take my work back: issues handed over during the absence. */}
+          {(summarized.handedOver ?? []).length > 0 ? (
+            <SectionMessage appearance="discovery" title="Your work while you were away">
+              <Stack space="space.150">
+                {takeBackResult ? (
+                  <Stack space="space.100">
+                    <Text>{`${takeBackResult.reassigned.length} issue(s) are yours again.`}</Text>
+                    <Link href={takeBackResult.confluencePageUrl} openNewTab>
+                      Open the hand-back page
+                    </Link>
+                  </Stack>
+                ) : (
+                  <>
+                  <Text>Finished work stays where it is. Pick the open issues you want back.</Text>
+                  <DynamicTable
+                      head={{
+                        cells: [
+                          { key: 'issue', content: 'Issue' },
+                          { key: 'status', content: 'Status' },
+                          { key: 'with', content: 'Now with' },
+                        ],
+                      }}
+                      rows={summarized.handedOver.map((item) => {
+                        const info = handedStatus[item.key];
+                        const isDone = Boolean(info?.isDone);
+                        // Already assigned back to the person who returned.
+                        const isYours = Boolean(info) && !isDone && info.assigneeId === summarized.assignee;
+                        return {
+                          key: item.key,
+                          cells: [
+                            {
+                              key: 'issue',
+                              // Same checkbox in every row keeps the table aligned;
+                              // finished or already-yours issues just can't be ticked.
+                              content: (
+                                <Checkbox
+                                  label={item.key}
+                                  isChecked={takeBackKeys.includes(item.key)}
+                                  isDisabled={isDone || isYours}
+                                  onChange={() => toggleTakeBack(item.key)}
+                                />
+                              ),
+                            },
+                            {
+                              key: 'status',
+                              content: isDone ? (
+                                <Lozenge appearance="success">Done</Lozenge>
+                              ) : isYours ? (
+                                <Lozenge appearance="inprogress">Already yours</Lozenge>
+                              ) : (
+                                <Lozenge>{info?.status ?? 'Unknown'}</Lozenge>
+                              ),
+                            },
+                            { key: 'with', content: <User accountId={info?.assigneeId || item.to} /> },
+                          ],
+                        };
+                      })}
+                    />
+                    <Inline>
+                      <Button appearance="primary" onClick={handleTakeBack} isDisabled={isTakingBack}>
+                        {isTakingBack ? 'Taking it back…' : `Take ${takeBackKeys.length || ''} back`}
+                      </Button>
+                    </Inline>
+                  </>
+                )}
+                {takeBackError ? <Text color="color.text.danger">{takeBackError}</Text> : null}
+              </Stack>
+            </SectionMessage>
+          ) : null}
 
           <Inline>
             <Button appearance="default" onClick={reset}>
