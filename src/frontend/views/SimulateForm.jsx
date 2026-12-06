@@ -11,6 +11,7 @@ import {
   Label,
   Link,
   Lozenge,
+  Pressable,
   ProgressBar,
   ProgressTracker,
   RequiredAsterisk,
@@ -82,6 +83,28 @@ const simulationFrameStyle = xcss({
   borderColor: 'color.border.accent.gray.subtle',
   borderRadius: 'radius.large',
   padding: 'space.250',
+});
+
+/**
+ * Gold call-to-action used to jump to the Handover tab.
+ *
+ * UI Kit's <Button> only exposes Atlassian appearances (no gold), so this is
+ * a <Pressable> with design tokens: soft gold surface (same family as the
+ * "Next step" lozenge), dark gold text and a light gold border. Hover/pressed
+ * use the matching yellow tokens, keeping the interaction state visible and
+ * theme-safe.
+ */
+const goldButtonStyle = xcss({
+  borderRadius: 'radius.medium',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderColor: 'color.border.accent.yellow.subtle',
+  ':hover': {
+    backgroundColor: 'color.background.accent.yellow.subtler.hovered',
+  },
+  ':active': {
+    backgroundColor: 'color.background.accent.yellow.subtler.pressed',
+  },
 });
 
 /* -------------------------------------------------------------------------- */
@@ -235,6 +258,8 @@ const SimulateForm = ({ readOnly = false }) => {
   // Changing this number remounts the UserPicker, which is the only way to
   // empty it: UI Kit's UserPicker keeps its selection internally.
   const [formKey, setFormKey] = useState(0);
+  // Which detail tab is open: 0 affected issues, 1 dependencies, 2 handover.
+  const [activeResultTab, setActiveResultTab] = useState(0);
 
   const resetSimulation = () => {
     setResult(null);
@@ -246,6 +271,7 @@ const SimulateForm = ({ readOnly = false }) => {
     setTo('');
     setIsHandedOver(false);
     setIsPreviewed(false);
+    setActiveResultTab(0);
     setFormKey((key) => key + 1);
   };
 
@@ -259,6 +285,7 @@ const SimulateForm = ({ readOnly = false }) => {
     setResult(null);
     setIsHandedOver(false);
     setIsLoading(true);
+    setActiveResultTab(0);
 
     try {
       const response = await invoke('simulate', { assignee, from, to });
@@ -566,7 +593,41 @@ const SimulateForm = ({ readOnly = false }) => {
 
           {/* Detail in tabs instead of one very long page. */}
           <Box xcss={cardStyle}>
-            <Tabs id={`${idPrefix}-results`}>
+            {/* UI Kit only accepts a plain string as a Tab label, so the tab
+                itself cannot be styled. This gold call-to-action sits above
+                the tab list and jumps straight to Handover: it stays visible
+                while the user is on the read-only tabs and disappears once
+                Handover is already open. */}
+            {activeResultTab !== 2 && (
+              <Box xcss={xcss({ paddingBottom: 'space.150' })}>
+                <Inline spread="space-between" alignBlock="center" shouldWrap space="space.100">
+                  <Inline space="space.075" alignBlock="center">
+                    <Lozenge appearance="accent-yellow" isBold>
+                      Next step
+                    </Lozenge>
+                    <Text size="small" color="color.text.subtle">
+                      Distribute the work in Handover
+                    </Text>
+                  </Inline>
+                  <Pressable
+                    onClick={() => setActiveResultTab(2)}
+                    backgroundColor="color.background.accent.yellow.subtler"
+                    paddingBlock="space.100"
+                    paddingInline="space.200"
+                    xcss={goldButtonStyle}
+                  >
+                    <Text color="color.text.accent.yellow.bolder" weight="bold">
+                      Open Handover →
+                    </Text>
+                  </Pressable>
+                </Inline>
+              </Box>
+            )}
+            <Tabs
+              id={`${idPrefix}-results`}
+              selected={activeResultTab}
+              onChange={(index) => setActiveResultTab(index)}
+            >
               <TabList>
                 <Tab>{`Affected issues (${result.affectedIssues.length})`}</Tab>
                 <Tab>{`Dependencies (${result.blockedIssues.length})`}</Tab>
@@ -620,6 +681,7 @@ const SimulateForm = ({ readOnly = false }) => {
                     <HandoverPanel
                       key={result.explanation}
                       issues={result.affectedIssues}
+                      absentAssignee={simulatedRange?.assignee ?? assignee}
                       preview={readOnly}
                       onComplete={handleHandoverDone}
                     />

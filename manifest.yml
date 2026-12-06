@@ -25,6 +25,7 @@ modules:
         - create-handover
         - return-summary
         - suggest-assignees
+        - get-teamwork-graph
   action:
     - key: simulate-absence
       name: Simulate absence
@@ -104,6 +105,29 @@ modules:
           type: string
           required: true
           description: Comma-separated keys, for example "ITO-9632, ITO-9631".
+    - key: get-teamwork-graph
+      name: Get teamwork graph
+      function: getTeamworkGraphAction
+      actionVerb: GET
+      description: >-
+        Returns hidden context for issues: labels, owners with names, blocking
+        and related links, mentions, collaboration weights, bottlenecks and
+        absences. Follows blocking links one hop. Read-only. Optionally compares
+        before/after a distribution.
+      inputs:
+        issueKeys:
+          title: Issue keys
+          type: string
+          required: true
+          description: Comma-separated keys, for example "ITO-9632, ITO-9631".
+        assignments:
+          title: Proposed assignments
+          type: string
+          required: false
+          description: >-
+            Optional comma-separated KEY=accountId pairs, for example
+            "ITO-9632=5b10ac8d82e05b22cc7d4ef5". Adds an `after` snapshot of
+            the graph with that distribution applied.
   function:
     - key: resolver
       handler: index.handler
@@ -117,6 +141,8 @@ modules:
       handler: actions.returnSummaryAction
     - key: suggestAssigneesAction
       handler: actions.suggestAssigneesAction
+    - key: getTeamworkGraphAction
+      handler: actions.getTeamworkGraphAction
 # Optional: pin the Confluence space where handover pages are created.
 # Empty = discover the first global space the user can see. Set it with:
 #   forge variables set CONFLUENCE_SPACE_KEY EO -e development

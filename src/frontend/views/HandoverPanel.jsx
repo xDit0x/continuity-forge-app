@@ -3,9 +3,11 @@ import { invoke } from '@forge/bridge';
 import {
   Box,
   Button,
+  Checkbox,
   Heading,
   HelperMessage,
   Inline,
+  Label,
   Link,
   Lozenge,
   Modal,
@@ -19,6 +21,7 @@ import {
   Spinner,
   Stack,
   Text,
+  TextArea,
   User,
   UserPicker,
   xcss,
@@ -69,12 +72,15 @@ const selectBoxStyle = xcss({ width: '240px' });
  * @param {object} props
  * @param {import('../../types/contracts').AffectedIssue[]} props.issues
  *   Issues left without an owner, straight from the `simulate` response.
+ * @param {string} [props.absentAssignee]
+ *   accountId of the person going away. Excluded from AI suggestions: an
+ *   absence handover must not send work back to the person who is away.
  * @param {(response: import('../../types/contracts').HandoverResponse) => void} [props.onComplete]
  *   Called once the handover succeeded, with the resolver response.
  * @param {boolean} [props.preview] When true, nothing is written: the
  *   distribution is shown as a preview only (used by the read-only simulator).
  */
-const HandoverPanel = ({ issues, onComplete, preview = false }) => {
+const HandoverPanel = ({ issues, absentAssignee = '', onComplete, preview = false }) => {
   /**
    * People who receive work. `slot` is a stable id for each picker row (React
    * key); `id`/`name` stay empty until a person is chosen in that row.
@@ -84,6 +90,18 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
   /** issueKey -> accountId of the receiver. Nothing is assigned by default. */
   const [assignments, setAssignments] = useState({});
+  /**
+   * issueKey -> true when the user unchecked "AI note" for that issue.
+   * Those issues are still reassigned, but no comment is posted on them.
+   */
+  const [noteOptOut, setNoteOptOut] = useState({});
+  /**
+   * issueKey -> comment written by the user. When present, that text replaces
+   * the AI note for the issue and is signed with the author's name.
+   */
+  const [customComments, setCustomComments] = useState({});
+  /** issueKey -> true while its comment box is expanded. */
+  const [openComments, setOpenComments] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -100,6 +118,14 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
   /* ---------------------------- Derived data ---------------------------- */
 
+  /**
+   * One handover call cannot reassign more than MAX_ISSUES (the resolver has
+   * the same cap for the 25s runtime budget). A large absence can return 100
+   * issues, so the panel works on the first batch and invites the user to do
+   * another handover for the rest.
+   */
+  const handoverIssues = issues.slice(0, MAX_ISSUES);
+
   const chosen = receivers.filter((receiver) => receiver.id);
   const nameOf = (id) => chosen.find((receiver) => receiver.id === id)?.name || 'Person';
 
@@ -114,7 +140,9 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
     .map((receiver) => ({
       id: receiver.id,
       name: receiver.name || 'Person',
-      keys: issues.map((issue) => issue.key).filter((key) => assignments[key] === receiver.id),
+      keys: handoverIssues
+        .map((issue) => issue.key)
+        .filter((key) => assignments[key] === receiver.id),
     }))
     .filter((group) => group.keys.length > 0);
 
@@ -187,11 +215,42 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
     });
   };
 
+  /** Opt an issue out of (or back into) the AI comment. */
+  const toggleNote = (key, isChecked) => {
+    setNoteOptOut((current) => {
+      const next = { ...current };
+      if (isChecked) {
+        delete next[key];
+      } else {
+        next[key] = true;
+      }
+      return next;
+    });
+  };
+
+  /** Expands or collapses the "write your own comment" box of an issue. */
+  const toggleCommentBox = (key) => {
+    setOpenComments((current) => ({ ...current, [key]: !current[key] }));
+  };
+
+  /** Stores a user comment; empty values are dropped so they are not sent. */
+  const setCustomComment = (key, value) => {
+    setCustomComments((current) => {
+      const next = { ...current };
+      if (value.trim()) {
+        next[key] = value;
+      } else {
+        delete next[key];
+      }
+      return next;
+    });
+  };
+
   /** Quick action: every visible, still unassigned issue goes to one person. */
   const assignRestTo = (id) => {
     setAssignments((current) => {
       const next = { ...current };
-      for (const issue of issues.slice(0, visibleCount)) {
+      for (const issue of handoverIssues.slice(0, visibleCount)) {
         if (!next[issue.key]) {
           next[issue.key] = id;
         }
@@ -209,11 +268,13 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
     try {
       const { suggestions } = await invoke('suggestAssignees', {
-        issues: issues.map((issue) => ({
+        issues: handoverIssues.map((issue) => ({
           key: issue.key,
           summary: issue.summary,
           team: String(issue.key).split('-')[0],
         })),
+        // Never suggest the person who is going away as the new owner.
+        excludeAccountId: absentAssignee,
       });
 
       if (!Array.isArray(suggestions) || suggestions.length === 0) {
@@ -223,12 +284,15 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
       setLastSuggestions(suggestions);
 
-      // Add suggested receivers that are not already in the list.
+      // Add suggested receivers that are not already in the list. Empty
+      // placeholder rows are dropped first, so applying the AI does not leave
+      // an unused "Person 1" row above the suggested people.
       setReceivers((current) => {
-        const existingIds = new Set(current.map((r) => r.id).filter(Boolean));
-        const newReceivers = [...current];
+        const filled = current.filter((receiver) => receiver.id);
+        const existingIds = new Set(filled.map((receiver) => receiver.id));
+        const newReceivers = [...filled];
         let slot = current.length
-          ? Math.max(...current.map((r) => r.slot)) + 1
+          ? Math.max(...current.map((receiver) => receiver.slot)) + 1
           : 1;
         for (const suggestion of suggestions) {
           if (suggestion.assigneeAccountId && !existingIds.has(suggestion.assigneeAccountId)) {
@@ -239,6 +303,10 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
               name: suggestion.assigneeName,
             });
           }
+        }
+        // Safety net: never render a receiver section with zero rows.
+        if (newReceivers.length === 0) {
+          newReceivers.push({ slot: slot++, id: '', name: '' });
         }
         setNextSlot(slot);
         return newReceivers;
@@ -296,6 +364,17 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
       group.keys.map((key) => ({ key, assignee: group.id }))
     );
 
+    // Issues the user opted out of: reassigned, but without an AI comment.
+    // A custom comment wins over the opt-out, so those keys are not skipped.
+    const skipCommentKeys = handoverIssues
+      .map((issue) => issue.key)
+      .filter((key) => noteOptOut[key] && assignments[key] && !customComments[key]);
+
+    // Comments written by the user: they replace the AI note for those issues.
+    const customCommentList = Object.entries(customComments)
+      .map(([key, comment]) => ({ key, comment: String(comment).trim() }))
+      .filter((item) => item.comment && assignments[item.key]);
+
     if (preview) {
       // Preview only: show the distribution as if it had happened, but never
       // touch Jira or Confluence.
@@ -308,8 +387,12 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
     }
 
     try {
-      // HandoverRequest, `assignments` shape: no other fields.
-      const response = await invoke('handover', { assignments: assignmentList });
+      // HandoverRequest, `assignments` shape plus the per-issue comment opt-out.
+      const response = await invoke('handover', {
+        assignments: assignmentList,
+        skipCommentKeys,
+        customComments: customCommentList,
+      });
       setSentGroups(groups);
       setResult(response);
       onComplete?.(response);
@@ -326,6 +409,9 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
     setReceivers([{ slot: nextSlot, id: '', name: '' }]);
     setNextSlot((slot) => slot + 1);
     setAssignments({});
+    setNoteOptOut({});
+    setCustomComments({});
+    setOpenComments({});
     setVisibleCount(PAGE_SIZE);
     setResult(null);
     setSentGroups([]);
@@ -410,13 +496,23 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
         </Text>
       </Stack>
 
+      {/* A large absence can return 100 issues, but one handover writes at
+          most 20. Be explicit so nobody thinks the rest was lost. */}
+      {issues.length > MAX_ISSUES ? (
+        <SectionMessage appearance="information" title="Large absence">
+          <Text>
+            {`This handover handles up to ${MAX_ISSUES} issues at a time. Showing the first ${MAX_ISSUES} of ${issues.length}; confirm this batch and repeat the handover for the rest.`}
+          </Text>
+        </SectionMessage>
+      ) : null}
+
       {/* AI suggestion: ask the model to propose an owner per issue. */}
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <Button
           appearance="primary"
           iconBefore="lightbulb"
           onClick={handleSuggest}
-          isDisabled={isSuggesting || issues.length === 0}
+          isDisabled={isSuggesting || handoverIssues.length === 0}
         >
           {isSuggesting ? 'Asking AI…' : 'Suggest assignees with AI'}
         </Button>
@@ -456,9 +552,18 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
                 name={`receiver-${receiver.slot}`}
                 label={`Person ${index + 1}`}
                 placeholder="Search by name or email"
+                // AI-suggested rows are created already filled. UserPicker is
+                // uncontrolled, so `defaultValue` seeds it on mount and the
+                // User chip below makes the selected person unmistakable.
+                defaultValue={receiver.id || undefined}
                 onChange={(user) => changeReceiver(receiver.slot, user)}
               />
             </Box>
+            {receiver.id ? (
+              <Box xcss={xcss({ paddingBlock: 'space.100' })}>
+                <User accountId={receiver.id} />
+              </Box>
+            ) : null}
             {receivers.length > 1 ? (
               <Button appearance="subtle" onClick={() => removeReceiver(receiver.slot)}>
                 Remove
@@ -493,9 +598,14 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
 
         {chosen.length === 0 ? (
           <HelperMessage>First pick at least one person in step 1.</HelperMessage>
-        ) : null}
+        ) : (
+          <HelperMessage>
+            Each issue gets an AI note as a Jira comment. Write your own comment to replace it, or
+            uncheck “AI note” to skip it.
+          </HelperMessage>
+        )}
 
-        {issues.slice(0, visibleCount).map((issue) => {
+        {handoverIssues.slice(0, visibleCount).map((issue) => {
           const assignedId = assignments[issue.key];
           const value = assignedId ? { label: nameOf(assignedId), value: assignedId } : null;
           return (
@@ -505,30 +615,65 @@ const HandoverPanel = ({ issues, onComplete, preview = false }) => {
                   <Text weight="bold">{issue.key}</Text>
                   <Text>{issue.summary}</Text>
                 </Inline>
-                <Box xcss={selectBoxStyle}>
-                  <Select
-                    inputId={`assign-${issue.key}`}
-                    placeholder="Assign to…"
-                    options={receiverOptions}
-                    value={value}
-                    isClearable
-                    isDisabled={chosen.length === 0}
-                    onChange={(option) => assignIssue(issue.key, option)}
-                  />
-                </Box>
+                <Inline space="space.100" alignBlock="center">
+                  <Button appearance="subtle" onClick={() => toggleCommentBox(issue.key)}>
+                    {openComments[issue.key]
+                      ? 'Hide comment'
+                      : customComments[issue.key]
+                        ? 'Edit comment'
+                        : 'Comment'}
+                  </Button>
+                  {customComments[issue.key] ? (
+                    <Lozenge appearance="success">Your comment</Lozenge>
+                  ) : (
+                    <Checkbox
+                      label="AI note"
+                      value={issue.key}
+                      defaultChecked={!noteOptOut[issue.key]}
+                      onChange={({ isChecked }) => toggleNote(issue.key, isChecked)}
+                    />
+                  )}
+                  <Box xcss={selectBoxStyle}>
+                    <Select
+                      inputId={`assign-${issue.key}`}
+                      placeholder="Assign to…"
+                      options={receiverOptions}
+                      value={value}
+                      isClearable
+                      isDisabled={chosen.length === 0}
+                      onChange={(option) => assignIssue(issue.key, option)}
+                    />
+                  </Box>
+                </Inline>
               </Inline>
+              {openComments[issue.key] ? (
+                <Box xcss={xcss({ paddingTop: 'space.100' })}>
+                  <Stack space="space.050">
+                    <Label labelFor={`comment-${issue.key}`}>Your comment</Label>
+                    <TextArea
+                      id={`comment-${issue.key}`}
+                      name={`comment-${issue.key}`}
+                      placeholder="This replaces the AI note and is posted with your name."
+                      value={customComments[issue.key] ?? ''}
+                      onChange={(event) => setCustomComment(issue.key, event?.target?.value ?? '')}
+                      minimumRows={2}
+                      resize="smart"
+                    />
+                  </Stack>
+                </Box>
+              ) : null}
             </Box>
           );
         })}
 
-        {issues.length > visibleCount ? (
+        {handoverIssues.length > visibleCount ? (
           <Inline>
             <Button
               appearance="subtle"
               onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
             >
-              {`Show ${Math.min(PAGE_SIZE, issues.length - visibleCount)} more (${
-                issues.length - visibleCount
+              {`Show ${Math.min(PAGE_SIZE, handoverIssues.length - visibleCount)} more (${
+                handoverIssues.length - visibleCount
               } remaining)`}
             </Button>
           </Inline>

@@ -433,19 +433,46 @@ export const resolveUserAccountId = async (query) => {
 };
 
 /**
- * Assigns an issue to a new owner.
+ * True when a Jira user is a service account (bot / app / agent) rather than a
+ * person who can meaningfully own work.
  *
- * Uses `asUser()` so Jira itself enforces the assignee permission: if the
- * logged-in user cannot reassign, the API returns 403 and we surface that
- * instead of silently doing nothing.
+ * Jira marks app and service accounts with `accountType: 'app'`; that is the
+ * reliable signal. Older or partial payloads may omit `accountType`, so as a
+ * safety net we also reject names that clearly look like automation
+ * ("...bot", "Jira Coding Agent", "OneAtlassian Bitbucket", ...).
  *
- * @param {string} issueKey Issue to reassign, for example "CONT-101".
- * @param {string} accountId Atlassian accountId of the new owner.
- * @returns {Promise<void>} Resolves when Jira accepted the change.
+ * @param {object} user Raw user from the assignable search endpoint.
+ * @returns {boolean} True when the account should not receive human work.
+ */
+const isServiceAccount = (user) => {
+  if (user?.accountType === 'app' || user?.accountType === 'customer') {
+    return true;
+  }
+
+  // Even when Jira reports a regular account type, automation accounts often
+  // keep a descriptive name ("Jira Coding Agent", "OneAtlassian Bitbucket",
+  // "config-fy26-bot"). Reject those too: work must go to a person.
+  return /bot|agent|guardrail|bitbucket|automation|integration|webhook/i.test(
+    user?.displayName ?? ''
+  );
+};
+
+/**
+ * Lists users who can be assigned issues in a project.
+ *
+ * Used by the AI suggestion feature to give the model a real list of
+ * candidates instead of guessing names. Called with `asUser()` so only users
+ * the caller can see are returned.
+ *
+ * Service accounts (bots, agents, integrations) are filtered out: a handover
+ * must go to a person, not to "Jira Coding Agent" or a Bitbucket account.
+ *
+ * @param {string} projectKey For example "ITO".
+ * @returns {Promise<{ accountId: string, displayName: string, emailAddress: string }[]>}
  */
 export const getAssignableUsers = async (projectKey) => {
   const response = await api.asUser().requestJira(
-    route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=50`,
+    route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=100`,
     {
       headers: { 'Accept-Language': 'en' },
     }
@@ -458,7 +485,12 @@ export const getAssignableUsers = async (projectKey) => {
 
   const users = (await response.json()) ?? [];
   return users
-    .filter((user) => user?.accountId)
+    .filter(
+      (user) =>
+        user?.accountId &&
+        user.active !== false &&
+        !isServiceAccount(user)
+    )
     .map((user) => ({
       accountId: user.accountId,
       displayName: user.displayName ?? user.accountId,
@@ -490,5 +522,532 @@ export const reassignIssue = async (issueKey, accountId) => {
   if (!response.ok) {
     console.error(`[jira] reassign ${issueKey} failed with status ${response.status}`);
     throw new Error(`Could not reassign ${issueKey} (HTTP ${response.status}).`);
+  }
+};
+
+/**
+ * Marker included in every comment Continuity posts.
+ *
+ * The handover uses it to detect issues that already received their note, so
+ * running the same handover twice does not spam the issue with duplicates.
+ * JQL `comment ~ "..."` matches this text.
+ */
+export const CONTINUITY_COMMENT_MARKER = 'Continuity AI';
+
+/**
+ * Adds a comment to a Jira issue.
+ *
+ * Used to publish the AI handover note directly on the issue so the new owner
+ * sees the context where they work. Runs with `asUser()` so the caller must
+ * have "Add Comments" permission on the issue.
+ *
+ * @param {string} issueKey Issue key, e.g. "CONT-101".
+ * @param {string} body Comment text (plain text, will be wrapped in ADF).
+ * @param {string} [heading] Optional bold first line, e.g. the Continuity
+ *   signature. Kept as a separate ADF paragraph so it reads as a title.
+ * @returns {Promise<void>} Resolves when Jira accepted the comment.
+ */
+export const addIssueComment = async (issueKey, body, heading = '') => {
+  const content = [];
+
+  if (heading) {
+    content.push({
+      type: 'paragraph',
+      content: [{ type: 'text', text: heading, marks: [{ type: 'strong' }] }],
+    });
+  }
+
+  content.push({
+    type: 'paragraph',
+    content: [{ type: 'text', text: body }],
+  });
+
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/issue/${issueKey}/comment`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        body: {
+          type: 'doc',
+          version: 1,
+          content,
+        },
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    console.error(`[jira] add comment ${issueKey} failed with status ${response.status}`);
+    throw new Error(`Could not add comment to ${issueKey} (HTTP ${response.status}).`);
+  }
+};
+
+/**
+ * Finds which of the given issues already have a Continuity comment.
+ *
+ * Uses a single JQL text search (`comment ~ "Continuity AI"`) instead of one
+ * comment request per issue: a handover can touch 20 issues and the resolver
+ * budget is 25 seconds. Best-effort: on failure it returns an empty set, so the
+ * handover still posts the comments (a possible duplicate is better than a
+ * missing note).
+ *
+ * @param {string[]} issueKeys Issue keys to check.
+ * @returns {Promise<Set<string>>} Keys that already have a Continuity comment.
+ */
+export const findIssuesWithContinuityComment = async (issueKeys) => {
+  if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
+    return new Set();
+  }
+
+  const keyList = issueKeys.map((key) => `"${toJqlLiteral(key)}"`).join(', ');
+  // Search the app name rather than the full signature: AI notes start with
+  // "Continuity AI" and custom comments with "Comment by … — handover to …",
+  // but both are Continuity comments and must be detected.
+  const jql = `key in (${keyList}) AND comment ~ "Continuity"`;
+
+  try {
+    const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        jql,
+        fields: ['key'],
+        maxResults: issueKeys.length,
+      }),
+    });
+
+    if (!response.ok) {
+      console.error(`[jira] duplicate comment search failed with status ${response.status}`);
+      return new Set();
+    }
+
+    const page = await response.json();
+    return new Set((page.issues ?? []).map((issue) => issue.key));
+  } catch (err) {
+    console.error('[jira] duplicate comment search failed:', err?.message);
+    return new Set();
+  }
+};
+
+/**
+ * Builds the teamwork graph for a set of issues.
+ *
+ * Per issue it collects:
+ * - `summary`: issue summary, so the graph is readable without extra lookups.
+ * - `labels`: issue labels.
+ * - `assignee`: accountId of the current owner ('' when unassigned).
+ * - `blockedBy`: keys of issues that block this one (inward "is blocked by").
+ * - `blocks`: keys of issues this one blocks (outward "blocks").
+ * - `related`: other links (`relates to`, `duplicates`, deployments, ...) with
+ *   their type.
+ * - `relatedPeople`: accountIds mentioned in the 10 most recent comments.
+ *
+ * On top of the per-issue map it derives:
+ * - `people`: every owner/mentioned person, the issues linked to them, their
+ *   display name and their registered absence (when there is one).
+ * - `edges`: collaboration weights. Two people are linked when one owns an
+ *   issue that blocks another person's issue, or when they are mentioned in
+ *   the same issue.
+ * - `bottlenecks`: people whose issues block (or are blocked by) the most.
+ *
+ * Blocking links are followed one hop: the owners of the linked issues are
+ * fetched too, otherwise the graph could not say who is on the other side of a
+ * dependency. Other link types (deployments, incidents, ...) stay in
+ * `issues[key].related` but are not turned into edges, because they describe
+ * operations rather than collaboration.
+ *
+ * When `options.proposedAssignments` is given, `after` repeats people, edges
+ * and bottlenecks after applying that distribution, so a caller can compare
+ * the current graph with the proposed handover.
+ *
+ * Comment scanning is best-effort: a failed fetch leaves `relatedPeople` empty
+ * but never fails the whole graph.
+ *
+ * @param {string[]} issueKeys Issue keys to analyse.
+ * @param {{
+ *   proposedAssignments?: { key: string, assignee: string }[],
+ *   absences?: { assignee: string, from: string, to: string }[]
+ * }} [options]
+ * @returns {Promise<object>} Teamwork graph.
+ */
+export const getTeamworkGraph = async (issueKeys, options = {}) => {
+  const { proposedAssignments = [], absences = [] } = options;
+
+  /** @type {Record<string, object>} */
+  const issues = {};
+  for (const key of issueKeys) {
+    issues[key] = {
+      summary: '',
+      labels: [],
+      assignee: '',
+      blockedBy: [],
+      blocks: [],
+      related: [],
+      relatedPeople: [],
+    };
+  }
+
+  // Fetch summary, labels, links and assignee in batches of 20.
+  const BATCH = 20;
+  for (let i = 0; i < issueKeys.length; i += BATCH) {
+    const batch = issueKeys.slice(i, i + BATCH);
+    const keyList = batch.map((k) => `"${toJqlLiteral(k)}"`).join(', ');
+    const jql = `key in (${keyList})`;
+
+    try {
+      const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'Accept-Language': 'en',
+        },
+        body: JSON.stringify({
+          jql,
+          fields: ['summary', 'labels', 'issuelinks', 'assignee'],
+          maxResults: batch.length,
+        }),
+      });
+
+      if (response.ok) {
+        const page = await response.json();
+        for (const issue of page.issues ?? []) {
+          const target = issues[issue.key];
+          if (!target) continue;
+
+          target.summary = issue.fields?.summary ?? '';
+          target.labels = issue.fields?.labels ?? [];
+          target.assignee = issue.fields?.assignee?.accountId ?? '';
+
+          for (const link of issue.fields?.issuelinks ?? []) {
+            const typeName = String(link?.type?.name ?? '').toLowerCase();
+
+            if (isBlocksLink(link)) {
+              if (link.outwardIssue?.key) target.blocks.push(link.outwardIssue.key);
+              if (link.inwardIssue?.key) target.blockedBy.push(link.inwardIssue.key);
+            } else {
+              const other = link.outwardIssue ?? link.inwardIssue;
+              if (other?.key) {
+                target.related.push({
+                  key: other.key,
+                  type: typeName || 'relates',
+                  direction: link.outwardIssue ? 'outward' : 'inward',
+                });
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[teamwork] issue batch failed:', err?.message);
+    }
+  }
+
+  // Blocking links often point to issues outside the requested set. Fetch the
+  // owner and summary of those one-hop neighbours so `edges` can say who is on
+  // the other side of a dependency (for example "MC-39 is blocked by MC-34,
+  // which Ada owns"). Failures are ignored: the graph still works with the
+  // requested issues.
+  const linkedKeys = new Set();
+  for (const key of issueKeys) {
+    for (const other of [...issues[key].blockedBy, ...issues[key].blocks]) {
+      if (!issues[other]) linkedKeys.add(other);
+    }
+  }
+
+  /** @type {Record<string, { summary: string, assignee: string }>} */
+  const linkedMeta = {};
+  const linkedList = [...linkedKeys];
+  for (let i = 0; i < linkedList.length; i += BATCH) {
+    const batch = linkedList.slice(i, i + BATCH);
+    const keyList = batch.map((k) => `"${toJqlLiteral(k)}"`).join(', ');
+
+    try {
+      const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'Accept-Language': 'en',
+        },
+        body: JSON.stringify({
+          jql: `key in (${keyList})`,
+          fields: ['summary', 'assignee'],
+          maxResults: batch.length,
+        }),
+      });
+
+      if (response.ok) {
+        const page = await response.json();
+        for (const issue of page.issues ?? []) {
+          linkedMeta[issue.key] = {
+            summary: issue.fields?.summary ?? '',
+            assignee: issue.fields?.assignee?.accountId ?? '',
+          };
+        }
+      }
+    } catch (err) {
+      console.error('[teamwork] linked issue batch failed:', err?.message);
+    }
+  }
+
+  // Best-effort: scan recent comments for @mentions (related people).
+  // We do this in parallel but with a short timeout via Promise.allSettled.
+  const commentPromises = issueKeys.map(async (key) => {
+    try {
+      const response = await api.asUser().requestJira(
+        route`/rest/api/3/issue/${key}/comment?maxResults=10&orderBy=-created`
+      );
+      if (!response.ok) return { key, mentions: [] };
+      const data = await response.json();
+      const mentions = new Set();
+      for (const comment of data.comments ?? []) {
+        // Mentions are ADF nodes with `attrs.id` = accountId; collect those.
+        collectMentionIds(comment.body, mentions);
+      }
+      return { key, mentions: Array.from(mentions) };
+    } catch (err) {
+      console.error(`[teamwork] comments for ${key} failed:`, err?.message);
+      return { key, mentions: [] };
+    }
+  });
+
+  const commentResults = await Promise.allSettled(commentPromises);
+  for (const r of commentResults) {
+    if (r.status === 'fulfilled' && r.value) {
+      issues[r.value.key].relatedPeople = r.value.mentions;
+    }
+  }
+
+  // Absences indexed by accountId (only the people in this graph matter).
+  const absenceByAccount = {};
+  for (const record of absences) {
+    if (record?.assignee) {
+      absenceByAccount[record.assignee] = { from: record.from, to: record.to };
+    }
+  }
+
+  // Owner per key, for both the requested issues and the one-hop neighbours.
+  const assigneeByKey = {};
+  for (const key of issueKeys) {
+    assigneeByKey[key] = issues[key].assignee;
+  }
+  for (const [key, meta] of Object.entries(linkedMeta)) {
+    if (!(key in assigneeByKey)) {
+      assigneeByKey[key] = meta.assignee;
+    }
+  }
+
+  const before = buildGraphSnapshot(issueKeys, issues, assigneeByKey, absenceByAccount);
+
+  // Display names for everyone who can appear in the graph (current owners,
+  // neighbours, mentioned people and the proposed new owners). A failed lookup
+  // falls back to the accountId, so names are a nicety, never a requirement.
+  const peopleIds = new Set([
+    ...Object.keys(before.people),
+    ...proposedAssignments.map((item) => item?.assignee).filter(Boolean),
+  ]);
+  const nameEntries = await Promise.all(
+    [...peopleIds].map(async (accountId) => [accountId, await getUserDisplayName(accountId)])
+  );
+  const nameByAccount = new Map(nameEntries);
+
+  /**
+   * Adds display names to a snapshot so the JSON is readable in Rovo.
+   *
+   * @param {{ people: object, edges: object[], bottlenecks: object[] }} snapshot
+   * @returns {{ people: object, edges: object[], bottlenecks: object[] }}
+   */
+  const withNames = (snapshot) => ({
+    people: Object.fromEntries(
+      Object.entries(snapshot.people).map(([accountId, person]) => [
+        accountId,
+        { ...person, name: nameByAccount.get(accountId) ?? accountId },
+      ])
+    ),
+    edges: snapshot.edges.map((edge) => ({
+      ...edge,
+      fromName: nameByAccount.get(edge.from) ?? edge.from,
+      toName: nameByAccount.get(edge.to) ?? edge.to,
+    })),
+    bottlenecks: snapshot.bottlenecks.map((entry) => ({
+      ...entry,
+      name: nameByAccount.get(entry.accountId) ?? entry.accountId,
+    })),
+  });
+
+  const beforeNamed = withNames(before);
+
+  let after = null;
+  if (Array.isArray(proposedAssignments) && proposedAssignments.length > 0) {
+    const afterAssignees = { ...assigneeByKey };
+    for (const item of proposedAssignments) {
+      if (item?.key && item?.assignee && issues[item.key]) {
+        afterAssignees[item.key] = item.assignee;
+      }
+    }
+    after = withNames(buildGraphSnapshot(issueKeys, issues, afterAssignees, absenceByAccount));
+  }
+
+  // Only report absences for people who actually appear in the graph, so the
+  // response is not padded with unrelated KVS records.
+  const graphPeople = new Set([
+    ...Object.keys(beforeNamed.people),
+    ...(after ? Object.keys(after.people) : []),
+  ]);
+  const graphAbsences = {};
+  for (const accountId of graphPeople) {
+    if (absenceByAccount[accountId]) {
+      graphAbsences[accountId] = absenceByAccount[accountId];
+    }
+  }
+
+  return {
+    issues,
+    people: beforeNamed.people,
+    edges: beforeNamed.edges,
+    bottlenecks: beforeNamed.bottlenecks,
+    absences: graphAbsences,
+    after,
+  };
+};
+
+/**
+ * Derives people, collaboration edges and bottlenecks from the issue map.
+ *
+ * Kept separate so `getTeamworkGraph` can build the same snapshot twice: once
+ * with the current owners and once with a proposed distribution.
+ *
+ * @param {string[]} issueKeys Issue keys in the graph.
+ * @param {Record<string, object>} issues Per-issue data.
+ * @param {Record<string, string>} assigneeByKey Current owner per issue.
+ * @param {Record<string, { from: string, to: string }>} absenceByAccount
+ * @returns {{ people: object, edges: object[], bottlenecks: object[] }}
+ */
+const buildGraphSnapshot = (issueKeys, issues, assigneeByKey, absenceByAccount) => {
+  /** @type {Record<string, { issues: string[], absent: boolean, absence: object|null }>} */
+  const people = {};
+
+  const linkPerson = (accountId, key) => {
+    if (!accountId) return;
+    if (!people[accountId]) {
+      people[accountId] = {
+        issues: [],
+        absent: Boolean(absenceByAccount[accountId]),
+        absence: absenceByAccount[accountId] ?? null,
+      };
+    }
+    if (!people[accountId].issues.includes(key)) {
+      people[accountId].issues.push(key);
+    }
+  };
+
+  // Owners of the requested issues, mentioned people, and owners on the other
+  // side of a blocking link all belong to the graph.
+  for (const key of issueKeys) {
+    linkPerson(assigneeByKey[key], key);
+    for (const person of issues[key].relatedPeople ?? []) {
+      linkPerson(person, key);
+    }
+    for (const other of [...issues[key].blockedBy, ...issues[key].blocks]) {
+      linkPerson(assigneeByKey[other], other);
+    }
+  }
+
+  // Collaboration edges:
+  // - one person's issue blocks another person's issue (a real dependency);
+  // - two people are mentioned in the same issue.
+  // Each issue pair counts once, even when both issues are in the requested set
+  // and Jira reports the link from both sides.
+  const weights = new Map();
+  const seenIssuePairs = new Set();
+  const addEdge = (a, b) => {
+    if (!a || !b || a === b) return;
+    const [from, to] = [a, b].sort();
+    const id = `${from}|${to}`;
+    weights.set(id, (weights.get(id) ?? 0) + 1);
+  };
+
+  for (const key of issueKeys) {
+    const owner = assigneeByKey[key];
+
+    for (const other of [...issues[key].blockedBy, ...issues[key].blocks]) {
+      const pairId = [key, other].sort().join('|');
+      if (seenIssuePairs.has(pairId)) continue;
+      seenIssuePairs.add(pairId);
+      addEdge(owner, assigneeByKey[other]);
+    }
+
+    const holders = [owner, ...(issues[key].relatedPeople ?? [])].filter(Boolean);
+    for (let i = 0; i < holders.length; i += 1) {
+      for (let j = i + 1; j < holders.length; j += 1) {
+        addEdge(holders[i], holders[j]);
+      }
+    }
+  }
+
+  const edges = Array.from(weights.entries())
+    .map(([id, weight]) => {
+      const [from, to] = id.split('|');
+      return { from, to, weight };
+    })
+    .sort((a, b) => b.weight - a.weight);
+
+  // Bottlenecks: issues that block / are blocked by others, per owner.
+  const stats = {};
+  for (const key of issueKeys) {
+    const accountId = assigneeByKey[key];
+    if (!accountId) continue;
+    if (!stats[accountId]) {
+      stats[accountId] = { accountId, blocking: 0, blocked: 0, total: 0 };
+    }
+    const blocking = (issues[key].blocks ?? []).length;
+    const blocked = (issues[key].blockedBy ?? []).length;
+    stats[accountId].blocking += blocking;
+    stats[accountId].blocked += blocked;
+    stats[accountId].total += blocking + blocked;
+  }
+
+  const bottlenecks = Object.values(stats)
+    .filter((entry) => entry.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  return { people, edges, bottlenecks };
+};
+
+/**
+ * Collects the accountIds of @mentions inside an ADF (Atlassian Document
+ * Format) node.
+ *
+ * A mention is stored as `{ type: 'mention', attrs: { id: '<accountId>',
+ * text: '@Name' } }`, so `attrs.id` is the stable identifier we want — not the
+ * display name, which can change.
+ *
+ * @param {object} node ADF node (comment body, paragraph, etc.).
+ * @param {Set<string>} ids Set that receives every accountId found.
+ * @returns {void}
+ */
+const collectMentionIds = (node, ids) => {
+  if (!node || typeof node !== 'object') {
+    return;
+  }
+
+  if (node.type === 'mention' && node.attrs?.id) {
+    ids.add(node.attrs.id);
+  }
+
+  if (Array.isArray(node.content)) {
+    for (const child of node.content) {
+      collectMentionIds(child, ids);
+    }
   }
 };

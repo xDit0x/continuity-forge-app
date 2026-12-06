@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import ForgeReconciler, {
   Box,
   Heading,
+  Icon,
   Inline,
   Lozenge,
   Stack,
@@ -14,22 +15,19 @@ import ForgeReconciler, {
 } from '@forge/react';
 import SimulateForm from './views/SimulateForm';
 import ReturnSummary from './views/ReturnSummary';
+import TeamworkGraph from './views/TeamworkGraph';
 import { APP_VERSION } from './version';
 
 /**
  * App shell: product header + native tabs.
  *
- * The Simulate tab keeps a blue "pill" so it never looks like a real action.
- * Its shade changes with the selection: a lighter blue while closed and a
- * darker blue while it is the open tab (the darkest blue token Forge exposes
- * in light mode). Native tabs still provide the underline/bold selected cue.
+ * Every tab is rendered as its own pill. The unselected state uses a neutral
+ * gray so the four tabs do not fight visually; the selected one keeps a soft
+ * accent tint of its own hue. The pill content pairs a native UI Kit icon with
+ * the label and a small lozenge badge.
  */
 const App = () => {
   const [selected, setSelected] = useState(0);
-  const simulateBg =
-    selected === 0
-      ? 'color.background.accent.blue.bolder'
-      : 'color.background.accent.blue.subtle';
 
   return (
     <Stack space="space.300">
@@ -52,22 +50,137 @@ const App = () => {
           <Tab>
             <Box
               xcss={xcss({
-                backgroundColor: simulateBg,
+                backgroundColor:
+                  selected === 0
+                    ? 'color.background.accent.blue.subtler'
+                    : 'color.background.accent.gray.subtle',
                 borderRadius: 'radius.small',
                 paddingBlock: 'space.050',
                 paddingInline: 'space.100',
               })}
             >
               <Inline space="space.075" alignBlock="center">
-                <Text color="color.text.inverse" weight="medium">
+                <Text
+                  color={
+                    selected === 0
+                      ? 'color.text.accent.blue.bolder'
+                      : 'color.text.accent.gray.bolder'
+                  }
+                  weight="medium"
+                >
                   Simulate
                 </Text>
                 <Lozenge appearance="new">what-if</Lozenge>
               </Inline>
             </Box>
           </Tab>
-          <Tab>Plan absence</Tab>
-          <Tab>Welcome back</Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 1
+                    ? 'color.background.accent.green.subtler'
+                    : 'color.background.accent.gray.subtle',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  icon="calendar"
+                  label=""
+                  size="small"
+                  color={
+                    selected === 1
+                      ? 'color.text.accent.green.bolder'
+                      : 'color.text.accent.gray.bolder'
+                  }
+                />
+                <Text
+                  color={
+                    selected === 1
+                      ? 'color.text.accent.green.bolder'
+                      : 'color.text.accent.gray.bolder'
+                  }
+                  weight="medium"
+                >
+                  Plan absence
+                </Text>
+                <Lozenge appearance="new">plan</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 2
+                    ? 'color.background.accent.teal.subtler'
+                    : 'color.background.accent.gray.subtle',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  icon="undo"
+                  label=""
+                  size="small"
+                  color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray.bolder'}
+                />
+                <Text
+                  color={
+                    selected === 2
+                      ? 'color.text.accent.teal.bolder'
+                      : 'color.text.accent.gray.bolder'
+                  }
+                  weight="medium"
+                >
+                  Welcome back
+                </Text>
+                <Lozenge appearance="new">return</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 3
+                    ? 'color.background.accent.yellow.subtler'
+                    : 'color.background.accent.gray.subtle',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  icon="people"
+                  label=""
+                  size="small"
+                  color={
+                    selected === 3
+                      ? 'color.text.accent.yellow.bolder'
+                      : 'color.text.accent.gray.bolder'
+                  }
+                />
+                <Text
+                  color={
+                    selected === 3
+                      ? 'color.text.accent.yellow.bolder'
+                      : 'color.text.accent.gray.bolder'
+                  }
+                  weight="medium"
+                >
+                  Teamwork graph
+                </Text>
+                <Lozenge appearance="new">graph</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
         </TabList>
 
         <TabPanel>
@@ -83,6 +196,11 @@ const App = () => {
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
             <ReturnSummary />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+            <TeamworkGraph />
           </Box>
         </TabPanel>
       </Tabs>

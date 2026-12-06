@@ -2,7 +2,8 @@
 
 Forge app (Jira UI Kit + Confluence) to manage absences: simulates the impact
 of someone being away, distributes their issues among teammates and leaves a
-handover page in Confluence. Includes a "welcome back" summary view.
+handover page in Confluence. Includes a "welcome back" summary view and a
+teamwork graph that explains how people collaborate on the at-risk issues.
 
 ## Structure
 
@@ -13,6 +14,7 @@ src/resolvers/             Backend endpoints (simulate, handover, returnSummary)
   simulate.js              Impact of an absence + risk level
   handover.js              Reassignment (one or several owners) + page
   returnSummary.js         "What happened while you were away"
+  teamworkGraph.js         Collaboration graph: people, edges, bottlenecks, absences
   absence.js               Shared validation of the absence payload
 src/services/              Product clients
   jira.js                  JQL searches, issue reads, reassignment
@@ -21,6 +23,7 @@ src/services/              Product clients
 src/types/contracts.js     Frozen contract between backend and frontend (JSDoc)
 src/utils/dates.js         ISO-8601 date utilities
 src/frontend/              UI Kit (owned by B; A does not touch it)
+  views/TeamworkGraph.jsx Teamwork graph screen (issue keys -> people/edges/bottlenecks)
 scripts/seed-demo.mjs      Reproducible demo data (runs locally)
 ```
 
@@ -31,12 +34,16 @@ scripts/seed-demo.mjs      Reproducible demo data (runs locally)
 | `simulate` | `{ assignee, from, to }` | `{ riskLevel, affectedIssues, blockedIssues, explanation }` |
 | `handover` | `{ assignments: [{ key, assignee }] }` or `{ issueKeys, assignee }` | `{ reassigned, confluencePageUrl, notes }` |
 | `returnSummary` | `{ assignee, from, to }` | `{ absentDays, openIssues, completedWhileAway, explanation }` |
+| `getTeamworkGraph` | `{ issueKeys: string[] }` or `{ issueKeys, proposedAssignments }` | `{ issues, people, edges, bottlenecks, absences, after }` |
 
 Relevant rules:
 
 - Maximum **20 issues** per handover (25 s resolver budget).
 - `assignments` is the preferred format; `issueKeys + assignee` is still accepted.
 - `explanation` is always a string: a template is used if the LLM fails.
+- Handover comments accept an optional `skipCommentKeys` list and
+  `customComments: [{ key, comment }]`: the user can opt out per issue or
+  replace the AI note with their own text (signed with their name).
 - Errors are actionable and shown as-is by the UI.
 
 Full types are documented in `src/types/contracts.js`.
@@ -57,13 +64,15 @@ with a clear message instead of writing to another space.
 
 ## Rovo / MCP
 
-The app exposes three tools for Rovo agents (and external MCP clients):
+The app exposes five tools for Rovo agents (and external MCP clients):
 
 | Tool | Action | Reuses |
 |---|---|---|
 | `simulate-absence` | Risk and impact of an absence | `simulate` |
 | `create-handover` | Reassigns issues and creates the page | `handover` |
 | `return-summary` | What awaits on return | `returnSummary` |
+| `suggest-assignees` | Owner proposals for the affected issues | `suggestAssignees` |
+| `get-teamwork-graph` | Collaboration graph (people, edges, bottlenecks, absences) | `getTeamworkGraph` |
 
 Handlers live in `src/actions.js` and only adapt the payload: validation,
 the 20-issue limit, waves of 5 and error messages are the same as in the UI.

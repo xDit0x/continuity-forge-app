@@ -455,7 +455,10 @@ export const generateAssigneeSuggestions = async ({ issues, candidates }) => {
     const response = await chat({
       model,
       temperature: 0.2,
-      max_completion_tokens: Math.min(1200, issues.length * 60 + 100),
+      // 20 issues × ~90 tokens leaves room for the full JSON array plus the
+      // one-sentence reasons. The old 1200 cap truncated 100-issue batches and
+      // forced the deterministic fallback every time.
+      max_completion_tokens: Math.min(4000, issues.length * 90 + 250),
       messages: [
         {
           role: 'system',
@@ -485,10 +488,16 @@ export const generateAssigneeSuggestions = async ({ issues, candidates }) => {
       ],
     });
 
-    const cleaned = textFromResponse(response)
+    const raw = textFromResponse(response)
       .replace(/```json/gi, '')
       .replace(/```/g, '')
       .trim();
+
+    // The model sometimes wraps the array in a short sentence; keep only the
+    // array so a valid response is not rejected by a stray prefix/suffix.
+    const start = raw.indexOf('[');
+    const end = raw.lastIndexOf(']');
+    const cleaned = start >= 0 && end > start ? raw.slice(start, end + 1) : raw;
 
     let parsed = [];
     try {
