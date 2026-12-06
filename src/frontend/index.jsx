@@ -88,7 +88,7 @@ const App = () => {
             >
               <Inline space="space.075" alignBlock="center">
                 <Icon
-                  icon="calendar"
+                  glyph="calendar"
                   label=""
                   size="small"
                   color={
@@ -125,7 +125,7 @@ const App = () => {
             >
               <Inline space="space.075" alignBlock="center">
                 <Icon
-                  icon="undo"
+                  glyph="undo"
                   label=""
                   size="small"
                   color={selected === 2 ? 'color.text.accent.teal.bolder' : 'color.text.accent.gray'}
@@ -158,7 +158,7 @@ const App = () => {
             >
               <Inline space="space.075" alignBlock="center">
                 <Icon
-                  icon="people"
+                  glyph="teams"
                   label=""
                   size="small"
                   color={
