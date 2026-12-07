@@ -58,6 +58,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const [comparisonResult, setComparisonResult] = useState(null);
   const [showApiTest, setShowApiTest] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [isSearching, setIsSearching] = useState(false);
 
   const runTest = async () => {
     setIsLoading(true);
@@ -231,8 +232,14 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
 
     if (token.length < 2) {
       setSuggestions([]);
+      setIsSearching(false);
       return undefined;
     }
+
+    // Clear the previous list immediately so stale suggestions never show
+    // while the new search is in flight.
+    setSuggestions([]);
+    setIsSearching(true);
 
     const existingKeys = new Set(
       raw
@@ -254,6 +261,10 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       } catch {
         if (!cancelled) {
           setSuggestions([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSearching(false);
         }
       }
     }, 350);
@@ -379,7 +390,14 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
             </Button>
           </Inline>
 
-          {suggestions.length > 0 ? (
+          {isSearching ? (
+            <Inline space="space.100" alignBlock="center">
+              <Spinner size="small" label="Loading issue suggestions" />
+              <Text size="small" color="color.text.subtle">
+                Searching issues…
+              </Text>
+            </Inline>
+          ) : suggestions.length > 0 ? (
             <Stack space="space.050">
               <Text size="small" color="color.text.subtle">
                 Suggestions — click one to add it
