@@ -58,3 +58,6 @@ Thumbs.db
 *.key
 *.p12
 *.pfx
+
+# Local editor backups
+*.bak*

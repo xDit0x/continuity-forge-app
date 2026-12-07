@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   CodeBlock,
+  DynamicTable,
   EmptyState,
   Heading,
   Inline,
@@ -52,6 +53,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const [showComparison, setShowComparison] = useState(false);
   const [proposedAssignmentsInput, setProposedAssignmentsInput] = useState('');
   const [comparisonResult, setComparisonResult] = useState(null);
+  const [showApiTest, setShowApiTest] = useState(false);
 
   const runTest = async () => {
     setIsLoading(true);
@@ -80,28 +82,43 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
         return;
       }
 
+      const keys = issueKeys
+        .split(/[\s,]+/)
+        .map((k) => k.trim())
+        .filter(Boolean);
+
       const assignments = pairs.map(([key, accountId]) => ({ key, assignee: accountId }));
 
+      // "Before" snapshot: if the tab has no graph yet, build one without
+      // proposals first. Otherwise reuse what is already on screen.
+      let before = graph;
+      if (!before) {
+        before = await invoke('getTeamworkGraph', { issueKeys: keys });
+      }
+
       const response = await invoke('getTeamworkGraph', {
-        issueKeys: issueKeys.split(/[\s,]+/).map((k) => k.trim()).filter(Boolean),
+        issueKeys: keys,
         proposedAssignments: assignments,
       });
+
+      const count = (value) => Object.keys(value ?? {}).length;
+      const length = (value) => (Array.isArray(value) ? value.length : 0);
 
       setError('');
       setShowComparison(false);
       setGraph(response);
       setComparisonResult({
         people: {
-          before: Object.keys(graph?.people ?? {}).length,
-          after: Object.keys(response?.people ?? {}).length,
+          before: count(before?.people),
+          after: count(response?.people),
         },
         edges: {
-          before: Array.isArray(graph?.edges) ? graph.edges.length : 0,
-          after: Array.isArray(response?.edges) ? response.edges.length : 0,
+          before: length(before?.edges),
+          after: length(response?.edges),
         },
         bottlenecks: {
-          before: Array.isArray(graph?.bottlenecks) ? graph.bottlenecks.length : 0,
-          after: Array.isArray(response?.bottlenecks) ? response.bottlenecks.length : 0,
+          before: length(before?.bottlenecks),
+          after: length(response?.bottlenecks),
         },
       });
     } catch (err) {
@@ -200,56 +217,21 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
 
       {/* ------------------------------- Form ------------------------------- */}
       <Box xcss={cardStyle}>
-        <Stack space="space.150">
-          <Inline space="space.200" shouldWrap alignBlock="end">
-            <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
-              <Textfield
-                id="teamwork-issue-keys"
-                name="teamwork-issue-keys"
-                label="Issue keys"
-                placeholder="MS-1, MOBL-12"
-                value={issueKeys}
-                onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
-              />
-            </Box>
-            <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
-              {isLoading ? 'Building…' : 'Build graph'}
-            </Button>
-          </Inline>
-
-          {/* Comparison toggle: a real Button, because Lozenge has no onClick. */}
-          {showComparison ? (
-            <Stack space="space.100">
-              <Inline space="space.100" alignBlock="end" shouldWrap>
-                <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
-                  <Textfield
-                    id="proposed-assignments"
-                    name="proposed-assignments"
-                    label="Proposed assignments (KEY=accountId)"
-                    placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
-                    value={proposedAssignmentsInput}
-                    onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
-                  />
-                </Box>
-                <Button appearance="primary" onClick={runComparison} isDisabled={isLoading}>
-                  {isLoading ? 'Comparing…' : 'Run comparison'}
-                </Button>
-                <Button appearance="subtle" onClick={() => setShowComparison(false)}>
-                  Cancel
-                </Button>
-              </Inline>
-            </Stack>
-          ) : (
-            <Inline space="space.100" alignBlock="center">
-              <Button appearance="subtle" onClick={() => setShowComparison(true)}>
-                Compare mode off
-              </Button>
-              <Text size="small" color="color.text.subtle">
-                Compare the graph before and after a proposed handover.
-              </Text>
-            </Inline>
-          )}
-        </Stack>
+        <Inline space="space.200" shouldWrap alignBlock="end">
+          <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
+            <Textfield
+              id="teamwork-issue-keys"
+              name="teamwork-issue-keys"
+              label="Issue keys"
+              placeholder="MS-1, MOBL-12"
+              value={issueKeys}
+              onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
+            />
+          </Box>
+          <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
+            {isLoading ? 'Building…' : 'Build graph'}
+          </Button>
+        </Inline>
       </Box>
 
       {error ? (
@@ -264,22 +246,127 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
         </Inline>
       ) : null}
 
-      {comparisonResult ? (
-        <SectionMessage appearance="success" title="Comparison result">
+      {/* --------------------- Compare with a proposal ---------------------- */}
+      <Box xcss={cardStyle}>
+        <Stack space="space.150">
           <Stack space="space.050">
-            <Text>
-              People: {comparisonResult.people.before} → {comparisonResult.people.after}
-            </Text>
-            <Text>
-              Edges: {comparisonResult.edges.before} → {comparisonResult.edges.after}
-            </Text>
-            <Text>
-              Bottlenecks: {comparisonResult.bottlenecks.before} →{' '}
-              {comparisonResult.bottlenecks.after}
+            <Heading size="small">Compare with a proposed handover</Heading>
+            <Text size="small" color="color.text.subtle">
+              Reassign one or more issues and compare the teamwork graph before and after.
             </Text>
           </Stack>
-        </SectionMessage>
-      ) : null}
+
+          {showComparison ? (
+            <Stack space="space.150">
+              <Textfield
+                id="proposed-assignments"
+                name="proposed-assignments"
+                label="Assignments (KEY=accountId)"
+                placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
+                value={proposedAssignmentsInput}
+                onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
+              />
+              <Inline space="space.100">
+                <Button appearance="primary" onClick={runComparison} isDisabled={isLoading}>
+                  {isLoading ? 'Comparing…' : 'Compare'}
+                </Button>
+                <Button appearance="subtle" onClick={() => setShowComparison(false)}>
+                  Cancel
+                </Button>
+              </Inline>
+            </Stack>
+          ) : (
+            <Inline space="space.100" alignBlock="center">
+              <Button appearance="primary" onClick={() => setShowComparison(true)}>
+                Compare…
+              </Button>
+            </Inline>
+          )}
+
+          {comparisonResult ? (
+            <Stack space="space.100">
+              <Heading size="small">Before → after the proposed handover</Heading>
+              <DynamicTable
+                head={{
+                  cells: [
+                    { content: 'Metric' },
+                    { content: 'Before' },
+                    { content: 'After' },
+                    { content: 'Change' },
+                  ],
+                }}
+                rows={[
+                  {
+                    key: 'people',
+                    cells: [
+                      { content: 'People' },
+                      { content: comparisonResult.people.before },
+                      { content: comparisonResult.people.after },
+                      {
+                        content: (
+                          <Lozenge
+                            appearance={
+                              comparisonResult.people.after === comparisonResult.people.before
+                                ? 'default'
+                                : 'moved'
+                            }
+                          >
+                            {comparisonResult.people.after - comparisonResult.people.before}
+                          </Lozenge>
+                        ),
+                      },
+                    ],
+                  },
+                  {
+                    key: 'edges',
+                    cells: [
+                      { content: 'Edges' },
+                      { content: comparisonResult.edges.before },
+                      { content: comparisonResult.edges.after },
+                      {
+                        content: (
+                          <Lozenge
+                            appearance={
+                              comparisonResult.edges.after === comparisonResult.edges.before
+                                ? 'default'
+                                : 'moved'
+                            }
+                          >
+                            {comparisonResult.edges.after - comparisonResult.edges.before}
+                          </Lozenge>
+                        ),
+                      },
+                    ],
+                  },
+                  {
+                    key: 'bottlenecks',
+                    cells: [
+                      { content: 'Bottlenecks' },
+                      { content: comparisonResult.bottlenecks.before },
+                      { content: comparisonResult.bottlenecks.after },
+                      {
+                        content: (
+                          <Lozenge
+                            appearance={
+                              comparisonResult.bottlenecks.after ===
+                              comparisonResult.bottlenecks.before
+                                ? 'default'
+                                : 'moved'
+                            }
+                          >
+                            {comparisonResult.bottlenecks.after -
+                              comparisonResult.bottlenecks.before}
+                          </Lozenge>
+                        ),
+                      },
+                    ],
+                  },
+                ]}
+              />
+            </Stack>
+          ) : null}
+        </Stack>
+      </Box>
 
       {!graph && !isLoading ? (
         <Box xcss={cardStyle}>
@@ -392,24 +479,38 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
             </Box>
           ) : null}
 
-          {/* ----------------------------- API Test ----------------------------- */}
-          <Stack space="space.150">
-            <Inline space="space.100" alignBlock="center">
-              <Button onClick={runTest} loading={isLoading}>
-                Test Teamwork Graph API
-              </Button>
-              {testResult && (
-                <Lozenge appearance={testResult.error ? 'removed' : 'success'}>
-                  {testResult.error ? 'Error' : 'Success'}
-                </Lozenge>
-              )}
-            </Inline>
-            {testResult && (
-              <Box xcss={cardStyle}>
-                <CodeBlock text={JSON.stringify(testResult, null, 2)} language="json" />
-              </Box>
-            )}
-          </Stack>
+          {/* --------------------------- Developer tools ------------------------ */}
+          {/* Kept collapsed and at the bottom so the demo view stays clean. */}
+          <Box xcss={cardStyle}>
+            <Stack space="space.150">
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Button appearance="subtle" onClick={() => setShowApiTest(!showApiTest)}>
+                  {showApiTest ? 'Hide developer tools' : 'Show developer tools'}
+                </Button>
+                <Text size="small" color="color.text.subtle">
+                  Raw Teamwork Graph API response (technical check).
+                </Text>
+              </Inline>
+
+              {showApiTest ? (
+                <Stack space="space.150">
+                  <Inline space="space.100" alignBlock="center">
+                    <Button onClick={runTest} isDisabled={isLoading}>
+                      Test Teamwork Graph API
+                    </Button>
+                    {testResult && (
+                      <Lozenge appearance={testResult.error ? 'removed' : 'success'}>
+                        {testResult.error ? 'Error' : 'Success'}
+                      </Lozenge>
+                    )}
+                  </Inline>
+                  {testResult && (
+                    <CodeBlock text={JSON.stringify(testResult, null, 2)} language="json" />
+                  )}
+                </Stack>
+              ) : null}
+            </Stack>
+          </Box>
 
           {/* ---------------------------- Absences ---------------------------- */}
           {absenceEntries.length > 0 ? (
