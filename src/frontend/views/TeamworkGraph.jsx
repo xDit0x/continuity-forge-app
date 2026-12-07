@@ -9,6 +9,7 @@ import {
   Heading,
   Inline,
   Lozenge,
+  ProgressBar,
   SectionMessage,
   Spinner,
   Stack,
@@ -201,6 +202,29 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const edgeEntries = Array.isArray(graph?.edges) ? graph.edges : [];
   const bottleneckEntries = Array.isArray(graph?.bottlenecks) ? graph.bottlenecks : [];
   const absenceEntries = Object.entries(graph?.absences ?? {});
+
+  // Derived values that power the "at a glance" summary and the visual bars.
+  // `Math.max(1, ...)` avoids division by zero when the graph has no edges yet.
+  const absentPeople = peopleEntries.filter(([, person]) => Boolean(person?.absent));
+  const maxEdgeWeight = Math.max(1, ...edgeEntries.map((edge) => Number(edge?.weight) || 0));
+  const maxBottleneckTotal = Math.max(
+    1,
+    ...bottleneckEntries.map((entry) => Number(entry?.total) || 0),
+  );
+
+  // Issues whose owner is registered as absent: the main handover risk.
+  const atRiskIssues = issueEntries.filter(
+    ([, issue]) => issue?.assignee && graph?.people?.[issue.assignee]?.absent,
+  );
+
+  /** Human-readable absence window for an account, or an empty string. */
+  const absenceRange = (accountId) => {
+    const absence = graph?.absences?.[accountId];
+    if (!absence) {
+      return '';
+    }
+    return ` (${absence?.from ?? '?'} → ${absence?.to ?? '?'})`;
+  };
 
   /** Display name of a person, looking it up in the graph people map. */
   const personName = (accountId) =>
@@ -399,10 +423,69 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
 
       {graph ? (
         <Stack space="space.300">
+          {/* --------------------------- At a glance --------------------------- */}
+          <Box xcss={cardStyle}>
+            <Stack space="space.100">
+              <Heading size="small">At a glance</Heading>
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Lozenge appearance="default">{issueEntries.length} issues</Lozenge>
+                <Lozenge appearance="default">{peopleEntries.length} people</Lozenge>
+                <Lozenge appearance="moved">{edgeEntries.length} collaboration links</Lozenge>
+                <Lozenge appearance="inprogress">{bottleneckEntries.length} bottlenecks</Lozenge>
+                {absentPeople.length > 0 ? (
+                  <Lozenge appearance="removed">{absentPeople.length} absent</Lozenge>
+                ) : null}
+              </Inline>
+              <Text size="small" color="color.text.subtle">
+                A quick read of the hidden dependencies behind these issues.
+              </Text>
+            </Stack>
+          </Box>
+
+          {/* -------------------------- How to read it -------------------------- */}
+          <SectionMessage appearance="information" title="How to read this graph">
+            <Stack space="space.050">
+              <Inline space="space.050" shouldWrap>
+                <Text weight="bold">People</Text>
+                <Text>are the owners and collaborators around these issues.</Text>
+              </Inline>
+              <Inline space="space.050" shouldWrap>
+                <Text weight="bold">Collaboration links</Text>
+                <Text>show who shares work with whom; a longer bar means more shared issues.</Text>
+              </Inline>
+              <Inline space="space.050" shouldWrap>
+                <Text weight="bold">Bottlenecks</Text>
+                <Text>are people with the most dependencies — the biggest risk if they are away.</Text>
+              </Inline>
+              <Inline space="space.050" shouldWrap>
+                <Text weight="bold">Absences</Text>
+                <Text>are registered time off during the handover window.</Text>
+              </Inline>
+            </Stack>
+          </SectionMessage>
+
+          {/* --------------------------- Handover risk -------------------------- */}
+          {atRiskIssues.length > 0 ? (
+            <SectionMessage appearance="warning" title="Handover risk">
+              <Stack space="space.050">
+                {atRiskIssues.map(([key, issue]) => (
+                  <Text key={key}>
+                    {`${key} · ${issue.summary} — owner ${personName(
+                      issue.assignee,
+                    )} is absent${absenceRange(issue.assignee)}.`}
+                  </Text>
+                ))}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
           {/* ------------------------------ Issues ------------------------------ */}
           <Box xcss={cardStyle}>
             <Stack space="space.100">
               <Heading size="small">Issues</Heading>
+              <Text size="small" color="color.text.subtle">
+                Work items in this graph, with their owner and dependencies.
+              </Text>
               {issueEntries.length === 0 ? (
                 <Text>No issues found.</Text>
               ) : (
@@ -416,6 +499,9 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                       <Text size="small" color="color.text.subtle">
                         Owner: {personName(issue.assignee)}
                       </Text>
+                      {issue.assignee && graph?.people?.[issue.assignee]?.absent ? (
+                        <Lozenge appearance="removed">Owner absent</Lozenge>
+                      ) : null}
                       {issue.blockedBy?.length ? (
                         <Text size="small" color="color.text.subtle">
                           Blocked by: {issue.blockedBy.join(', ')}
@@ -437,6 +523,9 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
           <Box xcss={cardStyle}>
             <Stack space="space.100">
               <Heading size="small">People</Heading>
+              <Text size="small" color="color.text.subtle">
+                Owners and collaborators. “Absent” marks registered time off.
+              </Text>
               {peopleEntries.length === 0 ? (
                 <Text>No people found.</Text>
               ) : (
@@ -444,13 +533,14 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                   <Inline key={accountId} space="space.100" alignBlock="center" shouldWrap>
                     <Text weight="bold">{person.name ?? accountId}</Text>
                     {Array.isArray(person.issues) && person.issues.length > 0 ? (
+                      <Lozenge appearance="default">{person.issues.length} issues</Lozenge>
+                    ) : null}
+                    {Array.isArray(person.issues) && person.issues.length > 0 ? (
                       <Text size="small" color="color.text.subtle">
-                        Issues: {person.issues.join(', ')}
+                        {person.issues.join(', ')}
                       </Text>
                     ) : null}
-                    {person.absent ? (
-                      <Lozenge appearance="warning">Absent</Lozenge>
-                    ) : null}
+                    {person.absent ? <Lozenge appearance="removed">Absent</Lozenge> : null}
                   </Inline>
                 ))
               )}
@@ -460,18 +550,29 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
           {/* ------------------------------ Edges ------------------------------ */}
           {edgeEntries.length > 0 ? (
             <Box xcss={cardStyle}>
-              <Stack space="space.100">
-                <Heading size="small">Collaboration edges</Heading>
+              <Stack space="space.150">
                 <Stack space="space.050">
+                  <Heading size="small">Collaboration links</Heading>
+                  <Text size="small" color="color.text.subtle">
+                    Who shares work with whom. A longer bar means more shared issues.
+                  </Text>
+                </Stack>
+                <Stack space="space.150">
                   {edgeEntries.map((edge, index) => (
-                    <Inline key={index} space="space.100" alignBlock="center" shouldWrap>
-                      <Text>{edge.fromName}</Text>
-                      <Text weight="bold">↔</Text>
-                      <Text>{edge.toName}</Text>
-                      <Text size="small" color="color.text.subtle">
-                        Weight: {edge.weight}
-                      </Text>
-                    </Inline>
+                    <Stack key={index} space="space.050">
+                      <Inline space="space.100" alignBlock="center" shouldWrap>
+                        <Text weight="bold">{edge.fromName}</Text>
+                        <Text>↔</Text>
+                        <Text weight="bold">{edge.toName}</Text>
+                        <Text size="small" color="color.text.subtle">
+                          {edge.weight} shared {edge.weight === 1 ? 'issue' : 'issues'}
+                        </Text>
+                      </Inline>
+                      <ProgressBar
+                        value={(Number(edge.weight) || 0) / maxEdgeWeight}
+                        ariaLabel={`${edge.fromName} and ${edge.toName} share ${edge.weight} issues`}
+                      />
+                    </Stack>
                   ))}
                 </Stack>
               </Stack>
@@ -481,17 +582,29 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
           {/* --------------------------- Bottlenecks --------------------------- */}
           {bottleneckEntries.length > 0 ? (
             <Box xcss={cardStyle}>
-              <Stack space="space.100">
-                <Heading size="small">Bottlenecks</Heading>
+              <Stack space="space.150">
                 <Stack space="space.050">
+                  <Heading size="small">Bottlenecks</Heading>
+                  <Text size="small" color="color.text.subtle">
+                    People with the most dependencies. The longer the bar, the bigger the risk if
+                    they are away.
+                  </Text>
+                </Stack>
+                <Stack space="space.150">
                   {bottleneckEntries.map((entry, index) => (
-                    <Inline key={index} space="space.100" alignBlock="center" shouldWrap>
-                      <Text weight="bold">{entry.name ?? entry.accountId}</Text>
-                      <Text size="small" color="color.text.subtle">
-                        Blocking: {entry.blocking ?? 0} · Blocked: {entry.blocked ?? 0} · Total:{' '}
-                        {entry.total ?? 0}
-                      </Text>
-                    </Inline>
+                    <Stack key={index} space="space.050">
+                      <Inline space="space.100" alignBlock="center" shouldWrap>
+                        <Text weight="bold">{entry.name ?? entry.accountId}</Text>
+                        <Lozenge appearance="inprogress">{entry.total ?? 0} dependencies</Lozenge>
+                        <Text size="small" color="color.text.subtle">
+                          Blocks {entry.blocking ?? 0} · Blocked by {entry.blocked ?? 0}
+                        </Text>
+                      </Inline>
+                      <ProgressBar
+                        value={(Number(entry.total) || 0) / maxBottleneckTotal}
+                        ariaLabel={`${entry.name ?? entry.accountId} has ${entry.total ?? 0} dependencies`}
+                      />
+                    </Stack>
                   ))}
                 </Stack>
               </Stack>
@@ -535,11 +648,15 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
           {absenceEntries.length > 0 ? (
             <Box xcss={cardStyle}>
               <Stack space="space.100">
-                <Heading size="small">Absences</Heading>
+                <Heading size="small">Registered absences</Heading>
+                <Text size="small" color="color.text.subtle">
+                  Time off that overlaps the handover window.
+                </Text>
                 <Stack space="space.050">
                   {absenceEntries.map(([accountId, absence]) => (
                     <Inline key={accountId} space="space.100" alignBlock="center" shouldWrap>
-                      <Text weight="bold">{accountId}</Text>
+                      <Text weight="bold">{personName(accountId)}</Text>
+                      <Lozenge appearance="removed">Absent</Lozenge>
                       <Text size="small" color="color.text.subtle">
                         {`${absence?.from ?? '?'} → ${absence?.to ?? '?'}`}
                       </Text>
