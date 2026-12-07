@@ -17,6 +17,7 @@ import {
   xcss,
 } from '@forge/react';
 import { isAwayOn } from '../utils/overlap';
+import { plural } from '../utils/text';
 
 /** Lozenge colour and label for each risk level coming from the resolver. */
 const LEVEL = {
@@ -38,12 +39,10 @@ const HEAD = {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
-
 /** "100+" when Jira stopped reading at the cap, so the real number is higher. */
 const openLabel = (person) => `${person.openCount}${person.openCapped ? '+' : ''}`;
 
-const TeamRisk = () => {
+const TeamRisk = ({ isActive = true }) => {
   const [projects, setProjects] = useState([]);
   const [projectKey, setProjectKey] = useState('');
   const [absences, setAbsences] = useState([]);
@@ -51,15 +50,22 @@ const TeamRisk = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Projects for the picker and absences for the "away now" badge, once.
+  // Projects for the picker, once.
   useEffect(() => {
     invoke('listProjects')
       .then((response) => setProjects(response?.projects ?? []))
       .catch((err) => setError(err?.message ?? 'Could not load projects.'));
+  }, []);
+
+  // Absences for the "away now" badge, every time the tab is opened.
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
     invoke('listAbsences')
       .then((response) => setAbsences(Array.isArray(response) ? response : []))
       .catch(() => setAbsences([]));
-  }, []);
+  }, [isActive]);
 
   const analyze = async () => {
     setIsLoading(true);
@@ -197,12 +203,15 @@ const TeamRisk = () => {
               title={`${plural(critical.length, 'person', 'people')} the team can't lose right now`}
             >
               <Text>
-                If {top.name} is away tomorrow,{' '}
-                {openLabel(top)} open {top.openCount === 1 ? 'issue loses its' : 'issues lose their'} owner
+                {awayNow(top.accountId)
+                  ? `${top.name} is already away: ${openLabel(top)} open ${top.openCount === 1 ? 'issue has' : 'issues have'} no owner right now`
+                  : `If ${top.name} is away tomorrow, ${openLabel(top)} open ${top.openCount === 1 ? 'issue loses its' : 'issues lose their'} owner`}
                 {top.blockedCount > 0
-                  ? ` and ${plural(top.blockedCount, 'issue')} in ${top.blockedTeams.join(', ')} get blocked`
+                  ? ` and ${plural(top.blockedCount, 'issue')} in ${top.blockedTeams.join(', ')} ${top.blockedCount === 1 ? 'is' : 'are'} blocked`
                   : ''}
-                . Plan a handover before they book time off.
+                {awayNow(top.accountId)
+                  ? '. Hand that work over in Plan absence.'
+                  : '. Plan a handover before they book time off.'}
               </Text>
             </SectionMessage>
           ) : (

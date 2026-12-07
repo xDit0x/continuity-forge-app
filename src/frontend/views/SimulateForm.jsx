@@ -27,6 +27,7 @@ import {
   xcss,
 } from '@forge/react';
 import HandoverPanel from './HandoverPanel';
+import { rangesOverlap } from '../utils/overlap';
 
 /* -------------------------------------------------------------------------- */
 /*  Styles                                                                    */
@@ -267,10 +268,18 @@ const SimulateForm = ({ readOnly = false, onSimulated }) => {
   // Load them once when the screen opens. If it fails we simply show no
   // warnings: the handover itself does not depend on this list.
   /** Reads the registered absences (on open, and again before each analysis). */
+  /** Reloads the registered absences and also returns them, for checks. */
   const loadAbsences = () =>
     invoke('listAbsences')
-      .then((list) => setAbsences(Array.isArray(list) ? list : []))
-      .catch(() => setAbsences([]));
+      .then((list) => {
+        const absences = Array.isArray(list) ? list : [];
+        setAbsences(absences);
+        return absences;
+      })
+      .catch(() => {
+        setAbsences([]);
+        return [];
+      });
 
   useEffect(() => {
     loadAbsences();
@@ -305,7 +314,25 @@ const SimulateForm = ({ readOnly = false, onSimulated }) => {
     try {
       // Refresh the absence list: someone may have registered one since the
       // screen was opened (e.g. in another tab).
-      loadAbsences();
+      const latest = await loadAbsences();
+
+      // Planning for real: one person cannot be away twice on the same day.
+      // Checked here, before the handover, because the handover writes to
+      // Jira and the absence is only registered after it.
+      const clash = readOnly
+        ? null
+        : latest.find(
+            (absence) =>
+              absence.assignee === assignee && rangesOverlap(absence.from, absence.to, from, to)
+          );
+      if (clash) {
+        setError(
+          `${clash.assigneeName || 'This person'} is already away ${toSpanishDate(clash.from)} – ${toSpanishDate(clash.to)}. ` +
+            'Pick other dates, or cancel that absence in Team calendar first.'
+        );
+        return;
+      }
+
       const response = await invoke('simulate', { assignee, from, to });
       // Range first: the results render as soon as `result` is set, and the
       // The "days" card reads the range.
@@ -314,7 +341,7 @@ const SimulateForm = ({ readOnly = false, onSimulated }) => {
       setResult(response);
       // Feed the affected issue keys to the Teamwork graph tab so it can
       // build the graph over the issues that matter for this absence.
-      onSimulated?.(response);
+      onSimulated?.(response, { from, to });
     } catch (err) {
       setError(err?.message || 'Could not analyse this absence.');
     } finally {

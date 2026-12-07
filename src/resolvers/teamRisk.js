@@ -106,9 +106,13 @@ export const teamRisk = async (req) => {
         );
         const overdueCount = dueSoon.filter((issue) => issue.dueDate < today).length;
 
+        // Issues in the analysed project are this team's own work: only the
+        // ones in other projects count as "blocks other teams".
+        const otherTeams = blockedIssues.filter((issue) => issue.team !== projectKey);
+
         const counts = {
           openCount: affectedIssues.length,
-          blockedCount: blockedIssues.length,
+          blockedCount: otherTeams.length,
           dueSoonCount: dueSoon.length,
         };
 
@@ -118,7 +122,7 @@ export const teamRisk = async (req) => {
           ...counts,
           openCapped: affectedIssues.length >= ISSUE_CAP,
           overdueCount,
-          blockedTeams: [...new Set(blockedIssues.map((issue) => issue.team))],
+          blockedTeams: [...new Set(otherTeams.map((issue) => issue.team))],
           score: scorePerson(counts),
         };
       } catch (err) {

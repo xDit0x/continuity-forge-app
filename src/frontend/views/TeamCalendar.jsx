@@ -20,6 +20,7 @@ import {
   xcss,
 } from '@forge/react';
 import { daysInMonth, isAwayOn, isoDay, rangesOverlap } from '../utils/overlap';
+import { plural } from '../utils/text';
 
 /* --------------------------------- Styles --------------------------------- */
 
@@ -73,7 +74,7 @@ const monthLabel = (year, month) =>
  * day of the month. Red = away, white = at work. The last row counts how many
  * people are away each day and highlights clashes (2 or more).
  */
-const TeamCalendar = () => {
+const TeamCalendar = ({ isActive = true }) => {
   const today = new Date();
   /** Month on screen. `month` is 0-based like JavaScript dates. */
   const [view, setView] = useState({ year: today.getUTCFullYear(), month: today.getUTCMonth() });
@@ -100,9 +101,13 @@ const TeamCalendar = () => {
     }
   };
 
+  // Reload every time the tab is opened: Plan absence may have registered
+  // a new absence since the last visit.
   useEffect(() => {
-    loadAbsences();
-  }, []);
+    if (isActive) {
+      loadAbsences();
+    }
+  }, [isActive]);
 
   /**
    * Cancels the absence in the modal. The backend gives every open
@@ -266,7 +271,7 @@ const TeamCalendar = () => {
           </Inline>
 
           {clashDays > 0 ? (
-            <SectionMessage appearance="warning" title={`${clashDays} day(s) with 2 or more people away`}>
+            <SectionMessage appearance="warning" title={`${plural(clashDays, 'day')} with 2 or more people away`}>
               <Text>Check those days before planning another absence or handing work over.</Text>
             </SectionMessage>
           ) : null}
@@ -292,7 +297,7 @@ const TeamCalendar = () => {
                       .join('/')}`}</Text>
                     {(absence.handedOver ?? []).length > 0 ? (
                       <Lozenge appearance="inprogress">
-                        {`${absence.handedOver.length} issue(s) handed over`}
+                        {`${plural(absence.handedOver.length, 'issue')} handed over`}
                       </Lozenge>
                     ) : (
                       <Lozenge>no handover</Lozenge>
@@ -317,13 +322,13 @@ const TeamCalendar = () => {
         <SectionMessage appearance="success" title={`${cancelResult.name}'s absence was cancelled`}>
           <Text>
             {(cancelResult.returned ?? []).length > 0
-              ? `${cancelResult.returned.length} issue(s) went back to ${cancelResult.name}: ${cancelResult.returned.join(', ')}.`
+              ? `${plural(cancelResult.returned.length, 'issue')} went back to ${cancelResult.name}: ${cancelResult.returned.join(', ')}.`
               : 'No open issues had to be given back.'}
             {(cancelResult.alreadyDone ?? []).length > 0
-              ? ` ${cancelResult.alreadyDone.length} finished issue(s) stayed where they were.`
+              ? ` ${plural(cancelResult.alreadyDone.length, 'finished issue')} stayed where ${cancelResult.alreadyDone.length === 1 ? 'it was' : 'they were'}.`
               : ''}
             {(cancelResult.alreadyBack ?? []).length > 0
-              ? ` ${cancelResult.alreadyBack.length} issue(s) were already back.`
+              ? ` ${plural(cancelResult.alreadyBack.length, 'issue')} ${cancelResult.alreadyBack.length === 1 ? 'was' : 'were'} already back.`
               : ''}
           </Text>
         </SectionMessage>
@@ -349,7 +354,7 @@ const TeamCalendar = () => {
                   .join('/')}`}</Text>
                 {(toCancel.handedOver ?? []).length > 0 ? (
                   <Text>
-                    {`${toCancel.handedOver.length} issue(s) were handed over for this absence. Every one that is still open will go back to ${toCancel.assigneeName || 'this person'}; finished ones stay as they are.`}
+                    {`${plural(toCancel.handedOver.length, 'issue')} ${toCancel.handedOver.length === 1 ? 'was' : 'were'} handed over for this absence. Every one that is still open will go back to ${toCancel.assigneeName || 'this person'}; finished ones stay as they are.`}
                   </Text>
                 ) : (
                   <Text>Nothing was handed over, so only the absence is removed.</Text>
