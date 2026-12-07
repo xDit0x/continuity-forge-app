@@ -13,6 +13,8 @@ import {
   SectionMessage,
   Spinner,
   Stack,
+  Tag,
+  TagGroup,
   Text,
   Textfield,
   xcss,
@@ -102,24 +104,71 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
         proposedAssignments: assignments,
       });
 
+      // The resolver returns the *before* graph at the top level and the
+      // proposed one under `after`. Comparing `response.people` with itself
+      // would always show zero difference, so read `response.after` here.
+      const after = response?.after ?? response;
+
       const count = (value) => Object.keys(value ?? {}).length;
       const length = (value) => (Array.isArray(value) ? value.length : 0);
+      const beforePeople = before?.people ?? {};
+      const afterPeople = after?.people ?? {};
+      const beforeEdges = Array.isArray(before?.edges) ? before.edges : [];
+      const afterEdges = Array.isArray(after?.edges) ? after.edges : [];
+
+      // Edges are undirected, so build a stable key from the sorted pair.
+      const edgeKey = (edge) => [edge.from, edge.to].sort().join('|');
+      const edgeLabel = (edge) => `${edge.fromName} ↔ ${edge.toName}`;
+      const beforeEdgesByKey = new Map(beforeEdges.map((edge) => [edgeKey(edge), edge]));
+      const afterEdgesByKey = new Map(afterEdges.map((edge) => [edgeKey(edge), edge]));
+
+      const peopleAdded = Object.keys(afterPeople)
+        .filter((accountId) => !beforePeople[accountId])
+        .map((accountId) => afterPeople[accountId]?.name ?? accountId);
+      const peopleRemoved = Object.keys(beforePeople)
+        .filter((accountId) => !afterPeople[accountId])
+        .map((accountId) => beforePeople[accountId]?.name ?? accountId);
+
+      const edgesAdded = afterEdges
+        .filter((edge) => !beforeEdgesByKey.has(edgeKey(edge)))
+        .map((edge) => `${edgeLabel(edge)} (${edge.weight})`);
+      const edgesRemoved = beforeEdges
+        .filter((edge) => !afterEdgesByKey.has(edgeKey(edge)))
+        .map((edge) => `${edgeLabel(edge)} (${edge.weight})`);
+      const edgesChanged = afterEdges
+        .filter((edge) => {
+          const previous = beforeEdgesByKey.get(edgeKey(edge));
+          return previous && previous.weight !== edge.weight;
+        })
+        .map((edge) => {
+          const previous = beforeEdgesByKey.get(edgeKey(edge));
+          return `${edgeLabel(edge)} (${previous.weight} → ${edge.weight})`;
+        });
 
       setError('');
       setShowComparison(false);
-      setGraph(response);
+      // Keep the "before" graph on screen: `after` only contains people, edges
+      // and bottlenecks, so the Issues cards would still show the old owners.
+      setGraph(before);
       setComparisonResult({
         people: {
-          before: count(before?.people),
-          after: count(response?.people),
+          before: count(beforePeople),
+          after: count(afterPeople),
         },
         edges: {
-          before: length(before?.edges),
-          after: length(response?.edges),
+          before: length(beforeEdges),
+          after: length(afterEdges),
         },
         bottlenecks: {
           before: length(before?.bottlenecks),
-          after: length(response?.bottlenecks),
+          after: length(after?.bottlenecks),
+        },
+        details: {
+          peopleAdded,
+          peopleRemoved,
+          edgesAdded,
+          edgesRemoved,
+          edgesChanged,
         },
       });
     } catch (err) {
@@ -225,6 +274,17 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
     }
     return ` (${absence?.from ?? '?'} → ${absence?.to ?? '?'})`;
   };
+
+  // How many of the graph issues each person owns vs. how often they are
+  // mentioned in comments. The backend merges both into `people[].issues`, so
+  // we recompute the split here to explain *why* someone appears in the graph.
+  const ownedCount = (accountId) =>
+    issueEntries.filter(([, issue]) => issue?.assignee === accountId).length;
+
+  const mentionCount = (accountId) =>
+    issueEntries.filter(([, issue]) =>
+      Array.isArray(issue?.relatedPeople) ? issue.relatedPeople.includes(accountId) : false,
+    ).length;
 
   /** Display name of a person, looking it up in the graph people map. */
   const personName = (accountId) =>
@@ -406,6 +466,46 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                   },
                 ]}
               />
+
+              {/* Narrative diff: explains *what* changed, not only the counts. */}
+              {comparisonResult.details ? (
+                <Stack space="space.050">
+                  {comparisonResult.details.peopleAdded.length > 0 ? (
+                    <Text size="small">
+                      {`People added: ${comparisonResult.details.peopleAdded.join(', ')}`}
+                    </Text>
+                  ) : null}
+                  {comparisonResult.details.peopleRemoved.length > 0 ? (
+                    <Text size="small">
+                      {`People removed: ${comparisonResult.details.peopleRemoved.join(', ')}`}
+                    </Text>
+                  ) : null}
+                  {comparisonResult.details.edgesAdded.length > 0 ? (
+                    <Text size="small">
+                      {`New collaboration links: ${comparisonResult.details.edgesAdded.join(', ')}`}
+                    </Text>
+                  ) : null}
+                  {comparisonResult.details.edgesChanged.length > 0 ? (
+                    <Text size="small">
+                      {`Links with a new weight: ${comparisonResult.details.edgesChanged.join(', ')}`}
+                    </Text>
+                  ) : null}
+                  {comparisonResult.details.edgesRemoved.length > 0 ? (
+                    <Text size="small">
+                      {`Links removed: ${comparisonResult.details.edgesRemoved.join(', ')}`}
+                    </Text>
+                  ) : null}
+                  {comparisonResult.details.peopleAdded.length === 0 &&
+                  comparisonResult.details.peopleRemoved.length === 0 &&
+                  comparisonResult.details.edgesAdded.length === 0 &&
+                  comparisonResult.details.edgesChanged.length === 0 &&
+                  comparisonResult.details.edgesRemoved.length === 0 ? (
+                    <Text size="small" color="color.text.subtle">
+                      This proposal does not change the structure of the graph.
+                    </Text>
+                  ) : null}
+                </Stack>
+              ) : null}
             </Stack>
           ) : null}
         </Stack>
@@ -435,6 +535,9 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                 {absentPeople.length > 0 ? (
                   <Lozenge appearance="removed">{absentPeople.length} absent</Lozenge>
                 ) : null}
+                {atRiskIssues.length > 0 ? (
+                  <Lozenge appearance="removed">{atRiskIssues.length} at risk</Lozenge>
+                ) : null}
               </Inline>
               <Text size="small" color="color.text.subtle">
                 A quick read of the hidden dependencies behind these issues.
@@ -460,6 +563,10 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
               <Inline space="space.050" shouldWrap>
                 <Text weight="bold">Absences</Text>
                 <Text>are registered time off during the handover window.</Text>
+              </Inline>
+              <Inline space="space.050" shouldWrap>
+                <Text weight="bold">Where links come from</Text>
+                <Text>blocking dependencies plus @mentions in recent comments.</Text>
               </Inline>
             </Stack>
           </SectionMessage>
@@ -495,6 +602,13 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                       <Text weight="bold">{key}</Text>
                       <Text>{issue.summary}</Text>
                     </Inline>
+                    {Array.isArray(issue.labels) && issue.labels.length > 0 ? (
+                      <TagGroup label={`Labels for ${key}`}>
+                        {issue.labels.map((label) => (
+                          <Tag key={label} text={label} color="blueLight" />
+                        ))}
+                      </TagGroup>
+                    ) : null}
                     <Inline space="space.100" alignBlock="center" shouldWrap>
                       <Text size="small" color="color.text.subtle">
                         Owner: {personName(issue.assignee)}
@@ -512,6 +626,13 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                           Blocks: {issue.blocks.join(', ')}
                         </Text>
                       ) : null}
+                      {Array.isArray(issue.related) && issue.related.length > 0 ? (
+                        <Text size="small" color="color.text.subtle">
+                          {`Related: ${issue.related
+                            .map((link) => `${link.key} (${link.type})`)
+                            .join(', ')}`}
+                        </Text>
+                      ) : null}
                     </Inline>
                   </Stack>
                 ))
@@ -524,7 +645,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
             <Stack space="space.100">
               <Heading size="small">People</Heading>
               <Text size="small" color="color.text.subtle">
-                Owners and collaborators. “Absent” marks registered time off.
+                “Owned” means assigned to them; “mentions” counts @mentions in recent comments.
               </Text>
               {peopleEntries.length === 0 ? (
                 <Text>No people found.</Text>
@@ -532,8 +653,11 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                 peopleEntries.map(([accountId, person]) => (
                   <Inline key={accountId} space="space.100" alignBlock="center" shouldWrap>
                     <Text weight="bold">{person.name ?? accountId}</Text>
-                    {Array.isArray(person.issues) && person.issues.length > 0 ? (
-                      <Lozenge appearance="default">{person.issues.length} issues</Lozenge>
+                    {ownedCount(accountId) > 0 ? (
+                      <Lozenge appearance="default">{ownedCount(accountId)} owned</Lozenge>
+                    ) : null}
+                    {mentionCount(accountId) > 0 ? (
+                      <Lozenge appearance="new">{mentionCount(accountId)} mentions</Lozenge>
                     ) : null}
                     {Array.isArray(person.issues) && person.issues.length > 0 ? (
                       <Text size="small" color="color.text.subtle">
