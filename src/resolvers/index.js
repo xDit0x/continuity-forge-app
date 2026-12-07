@@ -1,5 +1,5 @@
 import Resolver from '@forge/resolver';
-import { getAbsences, registerAbsence, recordHandBack } from './absences';
+import { cancelAbsence, getAbsences, registerAbsence, recordHandBack } from './absences';
 import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
@@ -37,6 +37,8 @@ resolver.define('recordHandBack', recordHandBack);
 resolver.define('getTeamworkGraph', getTeamworkGraph);
 resolver.define('testTeamworkGraph', testTeamworkGraph);
 
+// Team calendar: cancel an absence and give the open handed-over work back.
+resolver.define('cancelAbsence', cancelAbsence);
 // Task 5: read-only autocomplete for the issue key field (Jira issue picker).
 resolver.define('searchIssues', searchIssues);
 
