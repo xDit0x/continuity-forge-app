@@ -19,6 +19,18 @@ export const registerAbsence = async (req) => {
 
   const { assignee, from, to, handoverPageUrl, handedOver } = payload;
 
+  // One person cannot be away twice on the same day. The UI checks this
+  // before the handover; this guard covers any other caller (Rovo, scripts).
+  const existing = await listAbsences();
+  const clash = existing.find(
+    (absence) => absence.assignee === assignee && absence.from <= to && from <= absence.to
+  );
+  if (clash) {
+    throw new Error(
+      `This person is already away from ${clash.from} to ${clash.to}. Cancel that absence first.`
+    );
+  }
+
   /** @type {import('../types/contracts').AbsenceRecord} */
   const record = {
     assignee,

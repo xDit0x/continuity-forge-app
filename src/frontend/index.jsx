@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import ForgeReconciler, {
   Box,
-  Heading,
   Icon,
   Inline,
   Lozenge,
@@ -31,9 +30,12 @@ import { APP_VERSION } from './version';
 const App = () => {
   const [selected, setSelected] = useState(0);
   const [teamworkIssueKeys, setTeamworkIssueKeys] = useState([]);
+  /** Dates of the last simulated absence, so the graph shows the absences that overlap it. */
+  const [teamworkWindow, setTeamworkWindow] = useState(null);
 
   /** Feeds the affected issue keys of a simulation into the Teamwork tab. */
-  const handleSimulated = (response) => {
+  const handleSimulated = (response, range) => {
+    setTeamworkWindow(range ?? null);
     setTeamworkIssueKeys((response?.affectedIssues ?? []).map((issue) => issue.key));
   };
 
@@ -41,7 +43,6 @@ const App = () => {
     <Stack space="space.300">
       <Inline spread="space-between" alignBlock="end" shouldWrap space="space.200">
         <Stack space="space.050">
-          <Heading size="large">Continuity</Heading>
           <Text color="color.text.subtle">Keep things moving when someone is away</Text>
         </Stack>
         <Text size="small" color="color.text.subtle">
@@ -251,7 +252,7 @@ const App = () => {
 
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <ReturnSummary />
+            <ReturnSummary isActive={selected === 0} />
           </Box>
         </TabPanel>
         <TabPanel>
@@ -266,17 +267,21 @@ const App = () => {
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <TeamworkGraph initialIssueKeys={teamworkIssueKeys} />
+            <TeamworkGraph
+              initialIssueKeys={teamworkIssueKeys}
+              absenceWindow={teamworkWindow}
+              isActive={selected === 3}
+            />
           </Box>
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <TeamCalendar />
+            <TeamCalendar isActive={selected === 4} />
           </Box>
         </TabPanel>
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
-            <TeamRisk />
+            <TeamRisk isActive={selected === 5} />
           </Box>
         </TabPanel>
       </Tabs>

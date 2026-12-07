@@ -19,6 +19,7 @@ import {
   Textfield,
   xcss,
 } from '@forge/react';
+import { plural } from '../utils/text';
 
 /* -------------------------------------------------------------------------- */
 /*  Styles                                                                    */
@@ -47,7 +48,16 @@ const cardStyle = xcss({
  * truth (labels, links, mentions, edges, bottlenecks, absences, `after`), so
  * Rovo and this screen share the exact same backend logic.
  */
-const TeamworkGraph = ({ initialIssueKeys }) => {
+/** "2026-12-16" -> "16/12/2026", the date format used in every other tab. */
+const dayMonthYear = (iso) => {
+  if (!iso) {
+    return '?';
+  }
+  const [year, month, day] = String(iso).split('-');
+  return `${day}/${month}/${year}`;
+};
+
+const TeamworkGraph = ({ initialIssueKeys, absenceWindow = null, isActive = true }) => {
   const [issueKeys, setIssueKeys] = useState('');
   const [graph, setGraph] = useState(null);
   const [error, setError] = useState('');
@@ -98,12 +108,13 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       // proposals first. Otherwise reuse what is already on screen.
       let before = graph;
       if (!before) {
-        before = await invoke('getTeamworkGraph', { issueKeys: keys });
+        before = await invoke('getTeamworkGraph', { issueKeys: keys, window: absenceWindow });
       }
 
       const response = await invoke('getTeamworkGraph', {
         issueKeys: keys,
         proposedAssignments: assignments,
+        window: absenceWindow,
       });
 
       // The resolver returns the *before* graph at the top level and the
@@ -201,7 +212,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       setGraph(null);
       setIsLoading(true);
       try {
-        const response = await invoke('getTeamworkGraph', { issueKeys: keys });
+        const response = await invoke('getTeamworkGraph', { issueKeys: keys, window: absenceWindow });
         if (!cancelled) {
           setGraph(response);
         }
@@ -221,7 +232,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
     return () => {
       cancelled = true;
     };
-  }, [initialIssueKeys]);
+  }, [initialIssueKeys, absenceWindow]);
 
   // Issue key autocomplete: search the last comma-separated token, debounced so
   // we do not hit Jira on every keystroke. Results are filtered to hide keys
@@ -305,7 +316,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
     setIsLoading(true);
 
     try {
-      const response = await invoke('getTeamworkGraph', { issueKeys: keys });
+      const response = await invoke('getTeamworkGraph', { issueKeys: keys, window: absenceWindow });
       setGraph(response);
     } catch (err) {
       setError(err?.message || 'Could not build the teamwork graph.');
@@ -313,6 +324,14 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
       setIsLoading(false);
     }
   };
+
+  // Rebuild when the tab is opened again: a handover in Plan absence may have
+  // changed the owners since the graph on screen was built.
+  useEffect(() => {
+    if (isActive && graph && !isLoading) {
+      void buildGraph();
+    }
+  }, [isActive]);
 
   const issueEntries = Object.entries(graph?.issues ?? {});
   const peopleEntries = Object.entries(graph?.people ?? {});
@@ -340,7 +359,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
     if (!absence) {
       return '';
     }
-    return ` (${absence?.from ?? '?'} → ${absence?.to ?? '?'})`;
+    return ` (${dayMonthYear(absence?.from)} → ${dayMonthYear(absence?.to)})`;
   };
 
   // How many of the graph issues each person owns vs. how often they are
@@ -625,9 +644,9 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
               <Heading size="small">At a glance</Heading>
               <Inline space="space.100" alignBlock="center" shouldWrap>
                 <Lozenge appearance="default">{issueEntries.length} issues</Lozenge>
-                <Lozenge appearance="default">{peopleEntries.length} people</Lozenge>
-                <Lozenge appearance="moved">{edgeEntries.length} collaboration links</Lozenge>
-                <Lozenge appearance="inprogress">{bottleneckEntries.length} bottlenecks</Lozenge>
+                <Lozenge appearance="default">{plural(peopleEntries.length, 'person', 'people')}</Lozenge>
+                <Lozenge appearance="moved">{plural(edgeEntries.length, 'collaboration link')}</Lozenge>
+                <Lozenge appearance="inprogress">{plural(bottleneckEntries.length, 'bottleneck')}</Lozenge>
                 {absentPeople.length > 0 ? (
                   <Lozenge appearance="removed">{absentPeople.length} absent</Lozenge>
                 ) : null}
@@ -878,7 +897,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                       <Text weight="bold">{personName(accountId)}</Text>
                       <Lozenge appearance="removed">Absent</Lozenge>
                       <Text size="small" color="color.text.subtle">
-                        {`${absence?.from ?? '?'} → ${absence?.to ?? '?'}`}
+                        {`${dayMonthYear(absence?.from)} → ${dayMonthYear(absence?.to)}`}
                       </Text>
                     </Inline>
                   ))}

@@ -31,6 +31,12 @@ export const returnSummary = async (req) => {
   const { assignee, from, to } = payload;
   const absentDays = countDaysInclusive(from, to);
 
+  // Where the absence stands today, so the summary does not say "welcome
+  // back" to someone who has not left yet or is still away. ISO dates
+  // compare correctly as text.
+  const today = new Date().toISOString().slice(0, 10);
+  const phase = today < from ? 'upcoming' : today <= to ? 'ongoing' : 'past';
+
   // Both lookups are independent, so they run together to stay inside the
   // function time budget (the LLM call comes after).
   const [impactResult, completedResult] = await Promise.allSettled([
@@ -60,6 +66,7 @@ export const returnSummary = async (req) => {
     completedResult.status === 'fulfilled' ? completedResult.value : [];
 
   const explanation = await generateReturnSummary({
+    phase,
     absentDays,
     from,
     to,

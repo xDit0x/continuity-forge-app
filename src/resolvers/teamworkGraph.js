@@ -28,6 +28,42 @@ import { listAbsences } from '../services/absences';
  * @param {{ payload?: { issueKeys: string[], proposedAssignments?: { key: string, assignee: string }[] } }} req
  * @returns {Promise<object>} Teamwork graph.
  */
+/** ISO date (YYYY-MM-DD) check for the optional absence window. */
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Keeps at most one absence per person, the one that matters for this graph.
+ *
+ * - With a window (the absence being simulated or planned): only absences
+ *   that overlap it, so an unrelated December absence is not shown for a
+ *   January plan.
+ * - Without a window: the current or next upcoming absence; past ones are
+ *   history and would only confuse.
+ *
+ * @param {{ assignee: string, from: string, to: string }[]} absences All registered absences.
+ * @param {{ from?: string, to?: string } | undefined} window Optional ISO range.
+ * @returns {{ assignee: string, from: string, to: string }[]}
+ */
+const relevantAbsences = (absences, window) => {
+  const hasWindow = ISO_DAY.test(window?.from ?? '') && ISO_DAY.test(window?.to ?? '');
+  const today = new Date().toISOString().slice(0, 10);
+
+  const candidates = absences.filter((absence) =>
+    hasWindow
+      ? absence.from <= window.to && window.from <= absence.to
+      : absence.to >= today
+  );
+
+  // Earliest first, then keep the first one seen for each person.
+  const byPerson = new Map();
+  for (const absence of [...candidates].sort((a, b) => a.from.localeCompare(b.from))) {
+    if (!byPerson.has(absence.assignee)) {
+      byPerson.set(absence.assignee, absence);
+    }
+  }
+  return [...byPerson.values()];
+};
+
 export const getTeamworkGraph = async (req) => {
   const issueKeys = req?.payload?.issueKeys ?? [];
   const proposedAssignments = Array.isArray(req?.payload?.proposedAssignments)
@@ -47,7 +83,10 @@ export const getTeamworkGraph = async (req) => {
     return [];
   });
 
-  return await fetchTeamworkGraph(uniqueKeys, { proposedAssignments, absences });
+  return await fetchTeamworkGraph(uniqueKeys, {
+    proposedAssignments,
+    absences: relevantAbsences(absences, req?.payload?.window),
+  });
 };
 
 /**

@@ -18,6 +18,7 @@ import {
   User,
   xcss,
 } from '@forge/react';
+import { plural } from '../utils/text';
 
 /* -------------------------------------------------------------------------- */
 /*  Styles (same tokens as SimulateForm so both tabs look like one product)   */
@@ -115,6 +116,33 @@ const summaryTitle = (absence) => {
   return `Welcome back, ${absence.assigneeName}! Here is what you missed`;
 };
 
+/**
+ * Labels of the KPI cards and lists, worded for where the absence stands
+ * today (same three cases as `absenceStatus`).
+ */
+const phaseLabels = (absence) => {
+  const today = todayIso();
+  if (today < absence.from) {
+    return {
+      waiting: 'Open now (will need an owner)',
+      done: 'Done so far',
+      doneEmpty: 'The absence has not started yet.',
+    };
+  }
+  if (today <= absence.to) {
+    return {
+      waiting: 'Waiting so far',
+      done: 'Done since they left',
+      doneEmpty: 'None of their issues were closed so far.',
+    };
+  }
+  return {
+    waiting: 'Waiting for you',
+    done: 'Done while you were away',
+    doneEmpty: 'None of your issues were closed during the absence.',
+  };
+};
+
 /** Stable id of an absence (same person + start date = same absence). */
 const absenceId = (absence) => `${absence.assignee}:${absence.from}`;
 
@@ -168,7 +196,7 @@ const Kpi = ({ value, label, borderColor }) => (
  * ReturnSummaryResponse, see `src/types/contracts.js`). The request has the
  * same shape as `simulate`, so the form is the same three fields.
  */
-const ReturnSummary = () => {
+const ReturnSummary = ({ isActive = true }) => {
   /** @type {[import('../../types/contracts').AbsenceRecord[], Function]} */
   const [absences, setAbsences] = useState([]);
   const [isListLoading, setIsListLoading] = useState(true);
@@ -201,10 +229,13 @@ const ReturnSummary = () => {
     }
   };
 
-  // Load once when the tab is first rendered.
+  // Reload every time the tab is opened: an absence may have been planned
+  // or cancelled in another tab since the last visit.
   useEffect(() => {
-    loadAbsences();
-  }, []);
+    if (isActive) {
+      loadAbsences();
+    }
+  }, [isActive]);
 
   const options = absences.map((absence) => ({
     label: `${absence.assigneeName} · ${formatDate(absence.from)} → ${formatDate(absence.to)} · ${
@@ -478,12 +509,16 @@ const ReturnSummary = () => {
             />
             <Kpi
               value={String(result.openIssues.length)}
-              label={overdueCount > 0 ? `Waiting for you (${overdueCount} overdue)` : 'Waiting for you'}
+              label={
+                overdueCount > 0
+                  ? `${phaseLabels(summarized).waiting} (${overdueCount} overdue)`
+                  : phaseLabels(summarized).waiting
+              }
               borderColor={overdueCount > 0 ? 'color.border.danger' : 'color.border.brand'}
             />
             <Kpi
               value={String(result.completedWhileAway.length)}
-              label="Done while you were away"
+              label={phaseLabels(summarized).done}
               borderColor="color.border.success"
             />
           </Inline>
@@ -491,7 +526,7 @@ const ReturnSummary = () => {
           <Inline space="space.200" shouldWrap alignBlock="start">
             <Box xcss={flexCardStyle('420px')}>
               <Stack space="space.150">
-                <Heading size="small">Waiting for you</Heading>
+                <Heading size="small">{phaseLabels(summarized).waiting}</Heading>
                 {result.openIssues.length === 0 ? (
                   <Text color="color.text.subtle">Nothing open is assigned to you. Enjoy!</Text>
                 ) : (
@@ -507,11 +542,9 @@ const ReturnSummary = () => {
 
             <Box xcss={flexCardStyle('300px')}>
               <Stack space="space.150">
-                <Heading size="small">Done while you were away</Heading>
+                <Heading size="small">{phaseLabels(summarized).done}</Heading>
                 {result.completedWhileAway.length === 0 ? (
-                  <Text color="color.text.subtle">
-                    None of your issues were closed during the absence.
-                  </Text>
+                  <Text color="color.text.subtle">{phaseLabels(summarized).doneEmpty}</Text>
                 ) : (
                   result.completedWhileAway.slice(0, 10).map((issue) => (
                     <Inline key={issue.key} space="space.100" alignBlock="center">
@@ -536,7 +569,7 @@ const ReturnSummary = () => {
               <Stack space="space.150">
                 {takeBackResult ? (
                   <Stack space="space.100">
-                    <Text>{`${takeBackResult.reassigned.length} issue(s) are yours again.`}</Text>
+                    <Text>{`${plural(takeBackResult.reassigned.length, 'issue')} ${takeBackResult.reassigned.length === 1 ? 'is' : 'are'} yours again.`}</Text>
                     <Link href={takeBackResult.confluencePageUrl} openNewTab>
                       Open the hand-back page
                     </Link>

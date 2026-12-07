@@ -325,7 +325,17 @@ export const generateHandoverNotes = async (issues) => {
  * @param {object} params Same shape as `generateReturnSummary`.
  * @returns {string} Summary text.
  */
-const buildReturnTemplate = ({ absentDays, openIssues, completedWhileAway }) => {
+const buildReturnTemplate = ({ phase = 'past', absentDays, to, openIssues, completedWhileAway }) => {
+  const openText = `${openIssues.length} open issue${openIssues.length === 1 ? '' : 's'}`;
+  const doneText = `${completedWhileAway.length} issue${completedWhileAway.length === 1 ? '' : 's'}`;
+
+  if (phase === 'upcoming') {
+    return `This absence has not started yet: ${openText} will need an owner during the ${absentDays} days away.`;
+  }
+  if (phase === 'ongoing') {
+    return `Still away until ${to}: ${openText} waiting so far and ${doneText} completed by the team meanwhile.`;
+  }
+
   if (openIssues.length === 0 && completedWhileAway.length === 0) {
     return `You are back after ${absentDays} day(s): no open issues and nothing assigned to you was closed.`;
   }
@@ -361,8 +371,22 @@ export const generateReturnSummary = async (params) => {
 
   try {
     const model = await pickModelName();
-    const { absentDays, from, to, openIssues, completedWhileAway } = params;
+    const { phase = 'past', absentDays, from, to, openIssues, completedWhileAway } = params;
+
+    // The opening of the summary depends on where the absence stands today.
+    const situation = {
+      upcoming:
+        'The absence has NOT started yet. Do not say "welcome back". Summarise what will be left ' +
+        'without an owner, then say what to hand over first.',
+      ongoing:
+        'The person is STILL AWAY right now. Do not say "welcome back" or "you missed". ' +
+        'Summarise what is waiting so far, then say what the team should cover first.',
+      past:
+        'The person is back. Welcome them back, summarise what they found, then say where to start.',
+    }[phase];
+
     const facts = [
+      `Situation: ${phase}.`,
       `Days away: ${absentDays} (from ${from} to ${to}).`,
       `Open issues waiting for the person: ${openIssues.length}.`,
       openIssues.length
@@ -388,11 +412,12 @@ export const generateReturnSummary = async (params) => {
             {
               type: 'text',
               text:
-                'You are a project manager welcoming someone back from an absence. ' +
+                'You are a project manager writing a short status about an absence. ' +
+                `${situation} ` +
                 'You respond in English with exactly 2 sentences and at most 45 ' +
-                'words: the first summarizes what they found, the second says where ' +
-                'to start. No markdown, no lists, no inventing dates or data not ' +
-                'present in the message.',
+                'words. "Open issues" are simply still open, they did not necessarily ' +
+                'pile up during the absence. No markdown, no lists, no inventing dates ' +
+                'or data not present in the message.',
             },
           ],
         },

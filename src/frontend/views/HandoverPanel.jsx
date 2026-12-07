@@ -27,6 +27,7 @@ import {
   UserPicker,
   xcss,
 } from '@forge/react';
+import { plural } from '../utils/text';
 
 /**
  * Handover panel: distribute the absent person's issues among one or more
@@ -382,7 +383,7 @@ const HandoverPanel = ({
       });
 
       setSuggestMessage(
-        `Suggested owners for ${suggestions.length} issue(s). Review and adjust before confirming.`
+        `Suggested owners for ${plural(suggestions.length, 'issue')}. Review and adjust before confirming.`
       );
     } catch (err) {
       setSuggestError(err?.message || 'Could not get suggestions.');
@@ -490,7 +491,7 @@ const HandoverPanel = ({
           title={
             preview
               ? 'Preview of the distribution (no changes were made)'
-              : `${result.reassigned.length} issue(s) distributed among ${sentGroups.length} person(s)`
+              : `${plural(result.reassigned.length, 'issue')} handed over to ${plural(sentGroups.length, 'person', 'people')}`
           }
         >
           <Stack space="space.100">
@@ -515,7 +516,7 @@ const HandoverPanel = ({
               <Stack space="space.100">
                 <Inline spread="space-between" alignBlock="center">
                   <User accountId={group.id} />
-                  <Lozenge appearance="success">{`${group.keys.length} task(s)`}</Lozenge>
+                  <Lozenge appearance="success">{plural(group.keys.length, 'issue')}</Lozenge>
                 </Inline>
                 {group.keys.map((key) => {
                   const note = result.notes.find((item) => item.key === key);
@@ -781,7 +782,7 @@ const HandoverPanel = ({
                   <Inline spread="space-between" alignBlock="center">
                     <User accountId={group.id} />
                     <Lozenge appearance="inprogress">
-                      {`${group.keys.length} task(s)`}
+                      {plural(group.keys.length, 'issue')}
                     </Lozenge>
                   </Inline>
                   <Text size="small">{group.keys.join(', ')}</Text>
@@ -827,8 +828,8 @@ const HandoverPanel = ({
               <Stack space="space.150">
                 <Text>
                   {preview
-                    ? `You are about to preview the distribution of ${assignedCount} issue(s) among ${groups.length} person(s). No changes will be made to Jira or Confluence.`
-                    : `You are about to reassign ${assignedCount} issue(s) among ${groups.length} person(s) and create a handover page in Confluence.`}
+                    ? `You are about to preview how ${plural(assignedCount, 'issue')} would be shared among ${plural(groups.length, 'person', 'people')}. No changes will be made to Jira or Confluence.`
+                    : `You are about to reassign ${plural(assignedCount, 'issue')} to ${plural(groups.length, 'person', 'people')} and create a handover page in Confluence.`}
                 </Text>
                 {groups.map((group) => (
                   <Stack key={group.id} space="space.025">
