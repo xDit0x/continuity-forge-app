@@ -57,6 +57,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const [proposedAssignmentsInput, setProposedAssignmentsInput] = useState('');
   const [comparisonResult, setComparisonResult] = useState(null);
   const [showApiTest, setShowApiTest] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
 
   const runTest = async () => {
     setIsLoading(true);
@@ -221,6 +222,62 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
     };
   }, [initialIssueKeys]);
 
+  // Issue key autocomplete: search the last comma-separated token, debounced so
+  // we do not hit Jira on every keystroke. Results are filtered to hide keys
+  // that are already fully written in the field.
+  useEffect(() => {
+    const raw = String(issueKeys ?? '');
+    const token = raw.split(',').pop()?.trim() ?? '';
+
+    if (token.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+
+    const existingKeys = new Set(
+      raw
+        .split(/[\s,]+/)
+        .map((key) => key.trim().toUpperCase())
+        .filter(Boolean),
+    );
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await invoke('searchIssues', { query: token });
+        if (cancelled) return;
+        setSuggestions(
+          (Array.isArray(results) ? results : []).filter(
+            (item) => item?.key && !existingKeys.has(String(item.key).toUpperCase()),
+          ),
+        );
+      } catch {
+        if (!cancelled) {
+          setSuggestions([]);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [issueKeys]);
+
+  /**
+   * Replaces the token being typed with the selected key and leaves a trailing
+   * comma so the user can keep adding keys without typing punctuation.
+   */
+  const applySuggestion = (key) => {
+    const parts = String(issueKeys ?? '').split(',');
+    const committed = parts
+      .slice(0, -1)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    setIssueKeys(`${[...committed, key].join(', ')}, `);
+    setSuggestions([]);
+  };
+
   const buildGraph = async () => {
     const keys = String(issueKeys ?? '')
       .split(/[\s,]+/)
@@ -305,21 +362,42 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
 
       {/* ------------------------------- Form ------------------------------- */}
       <Box xcss={cardStyle}>
-        <Inline space="space.200" shouldWrap alignBlock="end">
-          <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
-            <Textfield
-              id="teamwork-issue-keys"
-              name="teamwork-issue-keys"
-              label="Issue keys"
-              placeholder="MS-1, MOBL-12"
-              value={issueKeys}
-              onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
-            />
-          </Box>
-          <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
-            {isLoading ? 'Building…' : 'Build graph'}
-          </Button>
-        </Inline>
+        <Stack space="space.150">
+          <Inline space="space.200" shouldWrap alignBlock="end">
+            <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
+              <Textfield
+                id="teamwork-issue-keys"
+                name="teamwork-issue-keys"
+                label="Issue keys"
+                placeholder="MS-1, MOBL-12"
+                value={issueKeys}
+                onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
+              />
+            </Box>
+            <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
+              {isLoading ? 'Building…' : 'Build graph'}
+            </Button>
+          </Inline>
+
+          {suggestions.length > 0 ? (
+            <Stack space="space.050">
+              <Text size="small" color="color.text.subtle">
+                Suggestions — click one to add it
+              </Text>
+              <Inline space="space.100" shouldWrap>
+                {suggestions.map((suggestion) => (
+                  <Button
+                    key={suggestion.key}
+                    appearance="subtle"
+                    onClick={() => applySuggestion(suggestion.key)}
+                  >
+                    {`${suggestion.key} · ${suggestion.summary}`}
+                  </Button>
+                ))}
+              </Inline>
+            </Stack>
+          ) : null}
+        </Stack>
       </Box>
 
       {error ? (

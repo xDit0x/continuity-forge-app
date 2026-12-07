@@ -1090,3 +1090,99 @@ const collectMentionIds = (node, ids) => {
     }
   }
 };
+
+/**
+ * Autocomplete for the "Issue keys" field in the Teamwork Graph screen.
+ *
+ * Jira exposes an internal "issue picker" endpoint that powers its own
+ * quick-search: it understands issue keys, project keys and free text, so it
+ * is a much better fit than hand-written JQL. It is undocumented, though, so
+ * we keep a JQL search as a fallback.
+ *
+ * Read-only and best-effort: any failure returns an empty list instead of
+ * breaking the page.
+ *
+ * @param {string} query Text typed by the user (last comma-separated token).
+ * @param {number} [limit] Maximum number of suggestions to return.
+ * @returns {Promise<{ key: string, summary: string }[]>}
+ */
+export const searchIssues = async (query, limit = 8) => {
+  const term = String(query ?? '').trim();
+  if (term.length < 2) {
+    return [];
+  }
+
+  // 1) Native Jira issue picker (same suggestions as Jira's own search box).
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/picker?query=${encodeURIComponent(term)}&showSubTasks=true`
+    );
+    if (response.ok) {
+      const data = await response.json();
+      const seen = new Set();
+      const suggestions = [];
+
+      for (const section of data.sections ?? []) {
+        for (const issue of section.issues ?? []) {
+          const key = issue?.key;
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          suggestions.push({
+            key,
+            summary: issue.summaryText ?? issue.summary ?? '',
+          });
+          if (suggestions.length >= limit) break;
+        }
+        if (suggestions.length >= limit) break;
+      }
+
+      if (suggestions.length > 0) {
+        return suggestions;
+      }
+    }
+  } catch (err) {
+    console.error('[search] issue picker failed:', err?.message);
+  }
+
+  // 2) Fallback: JQL over exact key and free text.
+  // Quotes/backslashes are stripped so the user cannot inject JQL.
+  const safe = term.replace(/["\\]/g, ' ').trim();
+  if (!safe) {
+    return [];
+  }
+
+  const clauses = [`text ~ "${safe}*"`];
+  if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(safe)) {
+    clauses.unshift(`key = "${safe}"`);
+  }
+
+  try {
+    const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        jql: `(${clauses.join(' OR ')}) ORDER BY updated DESC`,
+        fields: ['summary'],
+        maxResults: limit,
+      }),
+    });
+
+    if (!response.ok) {
+      console.error(`[search] JQL fallback failed with status ${response.status}`);
+      return [];
+    }
+
+    const data = await response.json();
+    return (data.issues ?? []).map((issue) => ({
+      key: issue.key,
+      summary: issue.fields?.summary ?? '',
+    }));
+  } catch (err) {
+    console.error('[search] JQL fallback threw:', err?.message);
+    return [];
+  }
+};

@@ -6,6 +6,7 @@ import { simulateAbsence } from './simulate';
 import { suggestAssignees } from './suggest';
 import { handedOverStatus } from './handedOverStatus';
 import { getTeamworkGraph, testTeamworkGraph } from './teamworkGraph';
+import { searchIssues } from './searchIssues';
 
 const resolver = new Resolver();
 
@@ -35,5 +36,8 @@ resolver.define('recordHandBack', recordHandBack);
 // Task 5: Teamwork Graph – hidden context (labels, mentions, blockers) per issue.
 resolver.define('getTeamworkGraph', getTeamworkGraph);
 resolver.define('testTeamworkGraph', testTeamworkGraph);
+
+// Task 5: read-only autocomplete for the issue key field (Jira issue picker).
+resolver.define('searchIssues', searchIssues);
 
 export const handler = resolver.getDefinitions();
