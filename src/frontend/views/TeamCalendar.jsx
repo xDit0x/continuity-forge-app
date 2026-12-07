@@ -80,7 +80,7 @@ const TeamCalendar = () => {
   const [absences, setAbsences] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  
+
   // Cancelling: the absence in the confirmation modal, and the outcome.
   const [toCancel, setToCancel] = useState(null);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -116,7 +116,7 @@ const TeamCalendar = () => {
     setIsCancelling(true);
     try {
       const outcome = await invoke('cancelAbsence', { assignee: absence.assignee, from: absence.from });
-      setCancelResult({ name: absence.assigneeName, ...outcome });
+      setCancelResult({ name: absence.assigneeName || 'This person', ...outcome });
       await loadAbsences();
     } catch (err) {
       setCancelError(err?.message || 'Could not cancel the absence.');
@@ -127,10 +127,20 @@ const TeamCalendar = () => {
 
   /** Moves the calendar `delta` months (-1 back, +1 forward), crossing years. */
   const changeMonth = (delta) => {
+    // Old cancellation messages refer to another month; clear them.
+    setCancelResult(null);
+    setCancelError('');
     setView(({ year, month }) => {
       const next = new Date(Date.UTC(year, month + delta, 1));
       return { year: next.getUTCFullYear(), month: next.getUTCMonth() };
     });
+  };
+
+  /** Opens the confirmation modal with a clean result/error state. */
+  const askToCancel = (absence) => {
+    setCancelResult(null);
+    setCancelError('');
+    setToCancel(absence);
   };
 
   /* ---------------------------- Derived data ---------------------------- */
@@ -194,7 +204,9 @@ const TeamCalendar = () => {
         <Spinner size="large" label="Loading absences" />
       ) : people.length === 0 ? (
         <SectionMessage appearance="information" title="Nobody is away this month">
-          <Text>Absences appear here once a handover is confirmed in Plan absence.</Text>
+          <Text>
+            Absences registered in Continuity appear here, with or without a handover.
+          </Text>
         </SectionMessage>
       ) : (
         <Stack space="space.075">
@@ -288,7 +300,7 @@ const TeamCalendar = () => {
                   </Inline>
                   <Button
                     appearance="subtle"
-                    onClick={() => setToCancel(absence)}
+                    onClick={() => askToCancel(absence)}
                     isDisabled={isCancelling}
                   >
                     Cancel absence
@@ -304,11 +316,14 @@ const TeamCalendar = () => {
       {cancelResult ? (
         <SectionMessage appearance="success" title={`${cancelResult.name}'s absence was cancelled`}>
           <Text>
-            {cancelResult.returned.length > 0
+            {(cancelResult.returned ?? []).length > 0
               ? `${cancelResult.returned.length} issue(s) went back to ${cancelResult.name}: ${cancelResult.returned.join(', ')}.`
               : 'No open issues had to be given back.'}
-            {cancelResult.alreadyDone.length > 0
+            {(cancelResult.alreadyDone ?? []).length > 0
               ? ` ${cancelResult.alreadyDone.length} finished issue(s) stayed where they were.`
+              : ''}
+            {(cancelResult.alreadyBack ?? []).length > 0
+              ? ` ${cancelResult.alreadyBack.length} issue(s) were already back.`
               : ''}
           </Text>
         </SectionMessage>
@@ -324,7 +339,7 @@ const TeamCalendar = () => {
         {toCancel ? (
           <Modal onClose={() => setToCancel(null)}>
             <ModalHeader>
-              <ModalTitle appearance="warning">{`Cancel ${toCancel.assigneeName}'s absence?`}</ModalTitle>
+              <ModalTitle appearance="warning">{`Cancel ${toCancel.assigneeName || 'this person'}'s absence?`}</ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.100">
@@ -334,7 +349,7 @@ const TeamCalendar = () => {
                   .join('/')}`}</Text>
                 {(toCancel.handedOver ?? []).length > 0 ? (
                   <Text>
-                    {`${toCancel.handedOver.length} issue(s) were handed over for this absence. Every one that is still open will go back to ${toCancel.assigneeName}; finished ones stay as they are.`}
+                    {`${toCancel.handedOver.length} issue(s) were handed over for this absence. Every one that is still open will go back to ${toCancel.assigneeName || 'this person'}; finished ones stay as they are.`}
                   </Text>
                 ) : (
                   <Text>Nothing was handed over, so only the absence is removed.</Text>

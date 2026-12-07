@@ -9,8 +9,6 @@ import { validateAbsencePayload } from './absence';
  * @param {{ payload?: import('../types/contracts').RegisterAbsenceRequest, context?: object }} req
  * @returns {Promise<import('../types/contracts').AbsenceRecord>}
  */
-
-
 export const registerAbsence = async (req) => {
   const payload = req?.payload ?? {};
   const error = validateAbsencePayload(payload);
@@ -19,7 +17,7 @@ export const registerAbsence = async (req) => {
     throw new Error(error);
   }
 
-    const { assignee, from, to, handoverPageUrl, handedOver } = payload;
+  const { assignee, from, to, handoverPageUrl, handedOver } = payload;
 
   /** @type {import('../types/contracts').AbsenceRecord} */
   const record = {
@@ -34,7 +32,7 @@ export const registerAbsence = async (req) => {
         ? handoverPageUrl
         : '',
     registeredAt: new Date().toISOString(),
-        registeredBy: req?.context?.accountId ?? '',
+    registeredBy: req?.context?.accountId ?? '',
     // Who got each issue during the absence, so "Welcome back" can offer to
     // take the work back. Only { key, to } pairs with real strings are kept.
     handedOver: Array.isArray(handedOver)
@@ -44,7 +42,6 @@ export const registerAbsence = async (req) => {
           .slice(0, 50)
       : [],
   };
-  
 
   try {
     await saveAbsence(record);
@@ -127,8 +124,9 @@ export const cancelAbsence = async (req) => {
   }
 
   // Only the absent person or whoever registered the absence can cancel it.
+  // Fail closed: a resolver without an authenticated caller must be rejected.
   const caller = req?.context?.accountId ?? '';
-  if (caller && caller !== record.assignee && caller !== record.registeredBy) {
+  if (!caller || (caller !== record.assignee && caller !== record.registeredBy)) {
     throw new Error('Only the absent person or whoever planned the absence can cancel it.');
   }
 
@@ -143,7 +141,9 @@ export const cancelAbsence = async (req) => {
   const alreadyDone = current.filter((issue) => issue.isDone).map((issue) => issue.key);
   const alreadyBack = [
     ...givenBack,
-    ...current.filter((issue) => !issue.isDone && issue.assigneeId === record.assignee).map((issue) => issue.key),
+    ...current
+      .filter((issue) => !issue.isDone && issue.assigneeId === record.assignee)
+      .map((issue) => issue.key),
   ];
   const toReturn = current
     .filter((issue) => !issue.isDone && issue.assigneeId !== record.assignee)
