@@ -6,6 +6,7 @@ import { simulateAbsence } from './simulate';
 import { suggestAssignees } from './suggest';
 import { handedOverStatus } from './handedOverStatus';
 import { getTeamworkGraph, testTeamworkGraph } from './teamworkGraph';
+import { searchIssues } from './searchIssues';
 
 const resolver = new Resolver();
 
@@ -38,5 +39,7 @@ resolver.define('testTeamworkGraph', testTeamworkGraph);
 
 // Team calendar: cancel an absence and give the open handed-over work back.
 resolver.define('cancelAbsence', cancelAbsence);
+// Task 5: read-only autocomplete for the issue key field (Jira issue picker).
+resolver.define('searchIssues', searchIssues);
 
 export const handler = resolver.getDefinitions();

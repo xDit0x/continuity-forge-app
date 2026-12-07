@@ -1090,3 +1090,231 @@ const collectMentionIds = (node, ids) => {
     }
   }
 };
+
+/**
+ * Finds projects whose key matches a prefix typed by the user.
+ *
+ * Typing "MS" in the issue field means "the MS project" far more often than it
+ * means free text, so we resolve it before asking Jira for suggestions.
+ *
+ * @param {string} prefix Project key prefix, already uppercase.
+ * @returns {Promise<string[]>} Up to three project keys, exact match first.
+ */
+const findProjectKeys = async (prefix) => {
+  const upper = prefix.toUpperCase();
+
+  // 1) Exact project key. This is the only reliable way to know whether
+  //    "MS" is a real project: the search endpoint ranks by name and can bury
+  //    a short key below longer ones such as "MSD".
+  try {
+    const exact = await api.asUser().requestJira(route`/rest/api/3/project/${upper}`);
+    if (exact.ok) {
+      const project = await exact.json();
+      if (project?.key) {
+        return [project.key];
+      }
+    }
+  } catch (err) {
+    console.error('[search] exact project lookup failed:', err?.message);
+  }
+
+  // 2) Prefix search, used only when the exact key does not exist.
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/project/search?query=${encodeURIComponent(prefix)}&maxResults=20`
+    );
+
+    if (!response.ok) {
+      return [];
+    }
+
+    const data = await response.json();
+    const matches = (data.values ?? [])
+      .filter((project) => String(project?.key ?? '').toUpperCase().startsWith(upper))
+      .map((project) => project.key)
+      .filter(Boolean);
+
+    matches.sort((a, b) => {
+      const aExact = a.toUpperCase() === upper ? 0 : 1;
+      const bExact = b.toUpperCase() === upper ? 0 : 1;
+      return aExact - bExact;
+    });
+
+    return matches.slice(0, 3);
+  } catch (err) {
+    console.error('[search] project lookup failed:', err?.message);
+    return [];
+  }
+};
+
+/**
+ * Returns issues in the given projects whose key starts with `prefix`.
+ *
+ * JQL cannot wildcard issue keys, so we fetch keys in ascending order and
+ * filter locally. That is what makes "MS-1" suggest MS-1, MS-10, MS-11…
+ *
+ * @param {string[]} projectKeys Projects to search.
+ * @param {string} prefix Full token typed by the user (for example "MS-1").
+ * @param {number} limit Maximum number of suggestions.
+ * @returns {Promise<{ key: string, summary: string }[]>}
+ */
+const searchIssuesInProjects = async (projectKeys, prefix, limit) => {
+  const keyList = projectKeys.map((key) => `"${key}"`).join(', ');
+
+  const run = async (orderBy) =>
+    api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        jql: `project in (${keyList}) ORDER BY ${orderBy}`,
+        fields: ['summary'],
+        maxResults: 50,
+      }),
+    });
+
+  try {
+    let response = await run('key ASC');
+
+    // Some instances reject sorting by key; recent issues still help.
+    if (!response.ok) {
+      response = await run('updated DESC');
+    }
+
+    if (!response.ok) {
+      return [];
+    }
+
+    const data = await response.json();
+    const upper = prefix.toUpperCase();
+    return (data.issues ?? [])
+      .filter((issue) => String(issue?.key ?? '').toUpperCase().startsWith(upper))
+      .slice(0, limit)
+      .map((issue) => ({
+        key: issue.key,
+        summary: issue.fields?.summary ?? '',
+      }));
+  } catch (err) {
+    console.error('[search] project issue search failed:', err?.message);
+    return [];
+  }
+};
+
+/**
+ * Autocomplete for the "Issue keys" field in the Teamwork Graph screen.
+ *
+ * Strategy, best first:
+ * 1. Treat the token as a project key prefix ("MS", "MS-1") and list matching
+ *    issues. This is the only way to guarantee that "MS" surfaces "MS-1".
+ * 2. Jira's internal issue picker, which understands free text and summaries.
+ * 3. Plain JQL over exact key and text as a last resort.
+ *
+ * Read-only and best-effort: any failure returns an empty list instead of
+ * breaking the page.
+ *
+ * @param {string} query Text typed by the user (last comma-separated token).
+ * @param {number} [limit] Maximum number of suggestions to return.
+ * @returns {Promise<{ key: string, summary: string }[]>}
+ */
+export const searchIssues = async (query, limit = 8) => {
+  const term = String(query ?? '').trim();
+  if (term.length < 2) {
+    return [];
+  }
+
+  // 1) Project key prefix: "MS" or "MS-1".
+  const projectHint = term.split('-')[0].toUpperCase();
+  if (/^[A-Z][A-Z0-9_]*$/.test(projectHint)) {
+    const projectKeys = await findProjectKeys(projectHint);
+    if (projectKeys.length > 0) {
+      const byProject = await searchIssuesInProjects(projectKeys, term, limit);
+      if (byProject.length > 0) {
+        return byProject;
+      }
+
+      // If the token is an exact project key ("MS"), do not fall through to
+      // unrelated text matches ("SECOPS-11", "MSD-1"): an empty project should
+      // look empty, not noisy.
+      if (projectKeys.length === 1 && projectKeys[0].toUpperCase() === projectHint) {
+        return [];
+      }
+    }
+  }
+
+  // 2) Native Jira issue picker (same suggestions as Jira's own search box).
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/picker?query=${encodeURIComponent(term)}&showSubTasks=true`
+    );
+    if (response.ok) {
+      const data = await response.json();
+      const seen = new Set();
+      const suggestions = [];
+
+      for (const section of data.sections ?? []) {
+        for (const issue of section.issues ?? []) {
+          const key = issue?.key;
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          suggestions.push({
+            key,
+            summary: issue.summaryText ?? issue.summary ?? '',
+          });
+          if (suggestions.length >= limit) break;
+        }
+        if (suggestions.length >= limit) break;
+      }
+
+      if (suggestions.length > 0) {
+        return suggestions;
+      }
+    }
+  } catch (err) {
+    console.error('[search] issue picker failed:', err?.message);
+  }
+
+  // 3) Fallback: JQL over exact key and free text.
+  // Quotes/backslashes are stripped so the user cannot inject JQL.
+  const safe = term.replace(/["\\]/g, ' ').trim();
+  if (!safe) {
+    return [];
+  }
+
+  const clauses = [`text ~ "${safe}*"`];
+  if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(safe)) {
+    clauses.unshift(`key = "${safe}"`);
+  }
+
+  try {
+    const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Accept-Language': 'en',
+      },
+      body: JSON.stringify({
+        jql: `(${clauses.join(' OR ')}) ORDER BY updated DESC`,
+        fields: ['summary'],
+        maxResults: limit,
+      }),
+    });
+
+    if (!response.ok) {
+      console.error(`[search] JQL fallback failed with status ${response.status}`);
+      return [];
+    }
+
+    const data = await response.json();
+    return (data.issues ?? []).map((issue) => ({
+      key: issue.key,
+      summary: issue.fields?.summary ?? '',
+    }));
+  } catch (err) {
+    console.error('[search] JQL fallback threw:', err?.message);
+    return [];
+  }
+};
