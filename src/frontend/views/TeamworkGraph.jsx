@@ -51,7 +51,7 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const [testResult, setTestResult] = useState(null);
   const [showComparison, setShowComparison] = useState(false);
   const [proposedAssignmentsInput, setProposedAssignmentsInput] = useState('');
-  const [sectionMessage, setSectionMessage] = useState('');
+  const [comparisonResult, setComparisonResult] = useState(null);
 
   const runTest = async () => {
     setIsLoading(true);
@@ -87,21 +87,23 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
         proposedAssignments: assignments,
       });
 
-      // Show a summary of before/after changes
-      const beforePeople = peopleEntries.length;
-      const afterPeople = Object.keys(response?.people ?? {}).length;
-      const beforeEdges = edgeEntries.length;
-      const afterEdges = Array.isArray(response?.edges) ? response.edges.length : 0;
-      const beforeBottlenecks = bottleneckEntries.length;
-      const afterBottlenecks = Array.isArray(response?.bottlenecks) ? response.bottlenecks.length : 0;
-
       setError('');
       setShowComparison(false);
       setGraph(response);
-      setSectionMessage(`Comparison complete:
-People: ${beforePeople} → ${afterPeople}
-Edges: ${beforeEdges} → ${afterEdges}
-Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
+      setComparisonResult({
+        people: {
+          before: Object.keys(graph?.people ?? {}).length,
+          after: Object.keys(response?.people ?? {}).length,
+        },
+        edges: {
+          before: Array.isArray(graph?.edges) ? graph.edges.length : 0,
+          after: Array.isArray(response?.edges) ? response.edges.length : 0,
+        },
+        bottlenecks: {
+          before: Array.isArray(graph?.bottlenecks) ? graph.bottlenecks.length : 0,
+          after: Array.isArray(response?.bottlenecks) ? response.bottlenecks.length : 0,
+        },
+      });
     } catch (err) {
       setError(err?.message || 'Could not run comparison.');
     } finally {
@@ -194,69 +196,60 @@ Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
         <Text color="color.text.subtle">
           Who works with whom: collaboration links, bottlenecks and registered absences.
         </Text>
-        {/** Comparison toggle */}
-        {showComparison ? (
-          <Inline space="space.100" alignBlock="center">
-            <Text>Proposed assignments: </Text>
-            <Textfield
-              id="proposed-assignments"
-              name="proposed-assignments"
-              placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
-              value={proposedAssignmentsInput}
-              onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
-            />
-            <Button appearance="secondary" onClick={runComparison}>
-              {isLoading ? 'Comparing…' : 'Run comparison'}
-            </Button>
-          </Inline>
-        ) : (
-          <Inline space="space.100" alignBlock="center">
-            <Lozenge appearance="subtle" onClick={() => setShowComparison(true)}>
-              Compare mode off
-            </Lozenge>
-          </Inline>
-        )}
       </Stack>
 
       {/* ------------------------------- Form ------------------------------- */}
       <Box xcss={cardStyle}>
-        <Inline space="space.200" shouldWrap alignBlock="end">
-          <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
-            <Textfield
-              id="teamwork-issue-keys"
-              name="teamwork-issue-keys"
-              label="Issue keys"
-              placeholder="MS-1, MOBL-12"
-              value={issueKeys}
-              onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
-            />
-          </Box>
-          {/** Comparison toggle - placed below issue keys for visibility */}
-          {showComparison ? (
-            <Inline space="space.100" alignBlock="center">
-              <Text>Proposed assignments: </Text>
+        <Stack space="space.150">
+          <Inline space="space.200" shouldWrap alignBlock="end">
+            <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
               <Textfield
-                id="proposed-assignments"
-                name="proposed-assignments"
-                placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
-                value={proposedAssignmentsInput}
-                onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
+                id="teamwork-issue-keys"
+                name="teamwork-issue-keys"
+                label="Issue keys"
+                placeholder="MS-1, MOBL-12"
+                value={issueKeys}
+                onChange={(event) => setIssueKeys(event?.target?.value ?? '')}
               />
-              <Button appearance="secondary" onClick={runComparison}>
-                {isLoading ? 'Comparing…' : 'Run comparison'}
-              </Button>
-            </Inline>
+            </Box>
+            <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
+              {isLoading ? 'Building…' : 'Build graph'}
+            </Button>
+          </Inline>
+
+          {/* Comparison toggle: a real Button, because Lozenge has no onClick. */}
+          {showComparison ? (
+            <Stack space="space.100">
+              <Inline space="space.100" alignBlock="end" shouldWrap>
+                <Box xcss={xcss({ flexGrow: 1, minWidth: '320px' })}>
+                  <Textfield
+                    id="proposed-assignments"
+                    name="proposed-assignments"
+                    label="Proposed assignments (KEY=accountId)"
+                    placeholder="ITO-9632=5b10ac8d82e05b22cc7d4ef5"
+                    value={proposedAssignmentsInput}
+                    onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
+                  />
+                </Box>
+                <Button appearance="primary" onClick={runComparison} isDisabled={isLoading}>
+                  {isLoading ? 'Comparing…' : 'Run comparison'}
+                </Button>
+                <Button appearance="subtle" onClick={() => setShowComparison(false)}>
+                  Cancel
+                </Button>
+              </Inline>
+            </Stack>
           ) : (
             <Inline space="space.100" alignBlock="center">
-              <Lozenge appearance="subtle" onClick={() => setShowComparison(true)}>
+              <Button appearance="subtle" onClick={() => setShowComparison(true)}>
                 Compare mode off
-              </Lozenge>
+              </Button>
+              <Text size="small" color="color.text.subtle">
+                Compare the graph before and after a proposed handover.
+              </Text>
             </Inline>
           )}
-          <Button appearance="primary" onClick={buildGraph} isDisabled={isLoading}>
-            {isLoading ? 'Building…' : 'Build graph'}
-          </Button>
-        </Inline>
+        </Stack>
       </Box>
 
       {error ? (
@@ -269,6 +262,23 @@ Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
         <Inline alignInline="center">
           <Spinner size="large" label="Building the graph" />
         </Inline>
+      ) : null}
+
+      {comparisonResult ? (
+        <SectionMessage appearance="success" title="Comparison result">
+          <Stack space="space.050">
+            <Text>
+              People: {comparisonResult.people.before} → {comparisonResult.people.after}
+            </Text>
+            <Text>
+              Edges: {comparisonResult.edges.before} → {comparisonResult.edges.after}
+            </Text>
+            <Text>
+              Bottlenecks: {comparisonResult.bottlenecks.before} →{' '}
+              {comparisonResult.bottlenecks.after}
+            </Text>
+          </Stack>
+        </SectionMessage>
       ) : null}
 
       {!graph && !isLoading ? (
@@ -423,14 +433,6 @@ Bottlenecks: ${beforeBottlenecks} → ${afterBottlenecks}`);
       ) : null}
     </Stack>
   );
-
-  {/* ----- Comparison section (shown after running comparison) ----- */}
-  {sectionMessage ? (
-    <SectionMessage appearance="information" title="Comparison result">
-      <Text>{sectionMessage}</Text>
-    </SectionMessage>
-  ) : null}
-
 };
 
 /* -------------------------------------------------------------------------- */
