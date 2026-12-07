@@ -1101,9 +1101,27 @@ const collectMentionIds = (node, ids) => {
  * @returns {Promise<string[]>} Up to three project keys, exact match first.
  */
 const findProjectKeys = async (prefix) => {
+  const upper = prefix.toUpperCase();
+
+  // 1) Exact project key. This is the only reliable way to know whether
+  //    "MS" is a real project: the search endpoint ranks by name and can bury
+  //    a short key below longer ones such as "MSD".
+  try {
+    const exact = await api.asUser().requestJira(route`/rest/api/3/project/${upper}`);
+    if (exact.ok) {
+      const project = await exact.json();
+      if (project?.key) {
+        return [project.key];
+      }
+    }
+  } catch (err) {
+    console.error('[search] exact project lookup failed:', err?.message);
+  }
+
+  // 2) Prefix search, used only when the exact key does not exist.
   try {
     const response = await api.asUser().requestJira(
-      route`/rest/api/3/project/search?query=${encodeURIComponent(prefix)}&maxResults=10`
+      route`/rest/api/3/project/search?query=${encodeURIComponent(prefix)}&maxResults=20`
     );
 
     if (!response.ok) {
@@ -1111,13 +1129,11 @@ const findProjectKeys = async (prefix) => {
     }
 
     const data = await response.json();
-    const upper = prefix.toUpperCase();
     const matches = (data.values ?? [])
       .filter((project) => String(project?.key ?? '').toUpperCase().startsWith(upper))
       .map((project) => project.key)
       .filter(Boolean);
 
-    // Exact key first: typing "MS" should prefer project MS over MSP.
     matches.sort((a, b) => {
       const aExact = a.toUpperCase() === upper ? 0 : 1;
       const bExact = b.toUpperCase() === upper ? 0 : 1;
@@ -1217,6 +1233,13 @@ export const searchIssues = async (query, limit = 8) => {
       const byProject = await searchIssuesInProjects(projectKeys, term, limit);
       if (byProject.length > 0) {
         return byProject;
+      }
+
+      // If the token is an exact project key ("MS"), do not fall through to
+      // unrelated text matches ("SECOPS-11", "MSD-1"): an empty project should
+      // look empty, not noisy.
+      if (projectKeys.length === 1 && projectKeys[0].toUpperCase() === projectHint) {
+        return [];
       }
     }
   }
