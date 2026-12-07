@@ -1,5 +1,5 @@
 import Resolver from '@forge/resolver';
-import { getAbsences, registerAbsence, recordHandBack } from './absences';
+import { cancelAbsence, getAbsences, registerAbsence, recordHandBack } from './absences';
 import { handover } from './handover';
 import { returnSummary } from './returnSummary';
 import { simulateAbsence } from './simulate';
@@ -35,5 +35,8 @@ resolver.define('recordHandBack', recordHandBack);
 // Task 5: Teamwork Graph – hidden context (labels, mentions, blockers) per issue.
 resolver.define('getTeamworkGraph', getTeamworkGraph);
 resolver.define('testTeamworkGraph', testTeamworkGraph);
+
+// Team calendar: cancel an absence and give the open handed-over work back.
+resolver.define('cancelAbsence', cancelAbsence);
 
 export const handler = resolver.getDefinitions();

@@ -350,6 +350,28 @@ const SimulateForm = ({ readOnly = false, onSimulated }) => {
     }
   };
 
+  /**
+   * Registers the absence without a handover: for people with nothing to
+   * hand over (or to save it before distributing the work). It still shows
+   * up in the team calendar, clash warnings and Welcome back.
+   */
+  const handleRegisterOnly = async () => {
+    if (!simulatedRange) {
+      return;
+    }
+    try {
+      await invoke('registerAbsence', {
+        assignee: simulatedRange.assignee,
+        from: simulatedRange.from,
+        to: simulatedRange.to,
+        handedOver: [],
+      });
+      setAbsenceStatus('saved');
+    } catch (err) {
+      setAbsenceStatus(err?.message || 'Could not register the absence.');
+    }
+  };
+
   /** Steps of the flow. Read-only mode adds a preview handover step. */
   const steps = readOnly
     ? [
@@ -532,6 +554,33 @@ const SimulateForm = ({ readOnly = false, onSimulated }) => {
                 <Lozenge appearance="new">Continuity AI analysis</Lozenge>
               </Inline>
               <Text>{result.explanation}</Text>
+              {/*
+                Register the absence right here, without scrolling down: useful
+                when there is little or nothing to hand over (e.g. low risk).
+                Once saved, the button turns into a confirmation badge.
+              */}
+              {!readOnly ? (
+                <Inline space="space.100" alignBlock="center">
+                  {absenceStatus === 'saved' ? (
+                    <Lozenge appearance="success">Absence registered</Lozenge>
+                  ) : (
+                    // UI Kit buttons can't be styled directly, so a white box
+                    // behind the (semi-transparent) default button makes it
+                    // stand out on the coloured risk banner.
+                    <Box
+                      xcss={xcss({
+                        backgroundColor: 'elevation.surface',
+                        borderRadius: 'radius.small',
+                        boxShadow: 'elevation.shadow.raised',
+                      })}
+                    >
+                      <Button appearance="default" onClick={handleRegisterOnly}>
+                        Register absence only
+                      </Button>
+                    </Box>
+                  )}
+                </Inline>
+              ) : null}
             </Stack>
           </SectionMessage>
 
@@ -724,12 +773,13 @@ const SimulateForm = ({ readOnly = false, onSimulated }) => {
             </SectionMessage>
           ) : null}
           {!readOnly && absenceStatus && absenceStatus !== 'saved' ? (
-            <SectionMessage appearance="warning" title="Handover done, absence not registered">
+            <SectionMessage appearance="warning" title="Absence not registered">
               <Text>{absenceStatus}</Text>
             </SectionMessage>
           ) : null}
 
-          <Inline>
+          {/* Action row: both buttons side by side. */}
+          <Inline space="space.100" alignBlock="center" shouldWrap>
             <Button appearance="default" onClick={resetSimulation}>
               {readOnly ? 'Simulate another absence' : 'Plan another absence'}
             </Button>

@@ -16,6 +16,7 @@ import ForgeReconciler, {
 import SimulateForm from './views/SimulateForm';
 import ReturnSummary from './views/ReturnSummary';
 import TeamworkGraph from './views/TeamworkGraph';
+import TeamCalendar from './views/TeamCalendar';
 import { APP_VERSION } from './version';
 
 /**
@@ -187,6 +188,35 @@ const App = () => {
               </Inline>
             </Box>
           </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 4
+                    ? 'color.background.accent.red.subtler'
+                    : 'color.background.accent.gray.subtlest',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  glyph="calendar"
+                  label=""
+                  size="small"
+                  color={selected === 4 ? 'color.text.accent.red.bolder' : 'color.text.accent.gray'}
+                />
+                <Text
+                  color={selected === 4 ? 'color.text.accent.red.bolder' : 'color.text.accent.gray'}
+                  weight="medium"
+                >
+                  Team calendar
+                </Text>
+                <Lozenge appearance="new">who's away</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
         </TabList>
 
         <TabPanel>
@@ -207,6 +237,11 @@ const App = () => {
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
             <TeamworkGraph initialIssueKeys={teamworkIssueKeys} />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+            <TeamCalendar />
           </Box>
         </TabPanel>
       </Tabs>

@@ -1,5 +1,5 @@
-import { getAbsence, listAbsences, saveAbsence } from '../services/absences';
-import { getUserDisplayName } from '../services/jira';
+import { deleteAbsence, getAbsence, listAbsences, saveAbsence } from '../services/absences';
+import { getIssuesByKeys, getUserDisplayName, reassignIssue } from '../services/jira';
 import { validateAbsencePayload } from './absence';
 
 /**
@@ -104,4 +104,64 @@ export const recordHandBack = async (req) => {
 
   console.log(`[absences] ${newEntries.length} issue(s) handed back for ${from}`);
   return record;
+};
+
+/**
+ * Cancels a registered absence. Every handed-over issue that is still open
+ * goes back to the person who was going away; finished ones stay as they are.
+ * The record is only deleted if ALL of them could be given back, so a failure
+ * can be retried without losing track of what has to return.
+ *
+ * @param {{ payload?: { assignee?: string, from?: string }, context?: object }} req
+ * @returns {Promise<{ returned: string[], alreadyDone: string[], alreadyBack: string[] }>}
+ */
+export const cancelAbsence = async (req) => {
+  const { assignee, from } = req?.payload ?? {};
+  if (typeof assignee !== 'string' || typeof from !== 'string') {
+    throw new Error('Missing the absence to cancel.');
+  }
+
+  const record = await getAbsence(assignee, from);
+  if (!record) {
+    throw new Error('This absence is not registered (it may have been cancelled already).');
+  }
+
+  // Only the absent person or whoever registered the absence can cancel it.
+  const caller = req?.context?.accountId ?? '';
+  if (caller && caller !== record.assignee && caller !== record.registeredBy) {
+    throw new Error('Only the absent person or whoever planned the absence can cancel it.');
+  }
+
+  // Issues that were handed over and not given back through Continuity yet.
+  const givenBack = new Set((record.handedBack ?? []).map((item) => item.key));
+  const pendingKeys = (record.handedOver ?? [])
+    .map((item) => item.key)
+    .filter((key) => !givenBack.has(key));
+
+  // Ask Jira how they are NOW: finished ones stay, the rest go back.
+  const current = pendingKeys.length > 0 ? await getIssuesByKeys(pendingKeys) : [];
+  const alreadyDone = current.filter((issue) => issue.isDone).map((issue) => issue.key);
+  const alreadyBack = [
+    ...givenBack,
+    ...current.filter((issue) => !issue.isDone && issue.assigneeId === record.assignee).map((issue) => issue.key),
+  ];
+  const toReturn = current
+    .filter((issue) => !issue.isDone && issue.assigneeId !== record.assignee)
+    .map((issue) => issue.key);
+
+  // Give them back one by one; stop at the first failure and keep the record.
+  const returned = [];
+  for (const key of toReturn) {
+    try {
+      await reassignIssue(key, record.assignee);
+      returned.push(key);
+    } catch (err) {
+      const done = returned.length > 0 ? ` Already given back: ${returned.join(', ')}.` : '';
+      throw new Error(`Could not give ${key} back (${err?.message}). The absence was NOT cancelled.${done}`);
+    }
+  }
+
+  await deleteAbsence(record.assignee, record.from);
+  console.log(`[absences] cancelled ${record.from} → ${record.to}, ${returned.length} issue(s) returned`);
+  return { returned, alreadyDone, alreadyBack };
 };

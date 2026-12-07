@@ -62,3 +62,11 @@ export const listAbsences = async () => {
  * @returns {Promise<import('../types/contracts').AbsenceRecord | undefined>}
  */
 export const getAbsence = async (assignee, from) => kvs.get(keyFor(assignee, from));
+
+/**
+ * Deletes one registered absence (same key as saveAbsence / getAbsence).
+ *
+ * @param {string} assignee Atlassian accountId.
+ * @param {string} from     ISO date.
+ */
+export const deleteAbsence = async (assignee, from) => kvs.delete(keyFor(assignee, from));
