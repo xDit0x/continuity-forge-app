@@ -206,6 +206,10 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
   const personName = (accountId) =>
     (accountId && graph?.people?.[accountId]?.name) || accountId || 'Unknown';
 
+  // Comparison only makes sense once there are issue keys to compare. Keep the
+  // buttons disabled until the user has typed something in the issue keys field.
+  const hasIssueKeys = String(issueKeys ?? '').trim().length > 0;
+
   return (
     <Stack space="space.300">
       <Stack space="space.050">
@@ -267,7 +271,11 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
                 onChange={(event) => setProposedAssignmentsInput(event?.target?.value ?? '')}
               />
               <Inline space="space.100">
-                <Button appearance="primary" onClick={runComparison} isDisabled={isLoading}>
+                <Button
+                  appearance="primary"
+                  onClick={runComparison}
+                  isDisabled={isLoading || !hasIssueKeys}
+                >
                   {isLoading ? 'Comparing…' : 'Compare'}
                 </Button>
                 <Button appearance="subtle" onClick={() => setShowComparison(false)}>
@@ -276,11 +284,22 @@ const TeamworkGraph = ({ initialIssueKeys }) => {
               </Inline>
             </Stack>
           ) : (
-            <Inline space="space.100" alignBlock="center">
-              <Button appearance="primary" onClick={() => setShowComparison(true)}>
-                Compare…
-              </Button>
-            </Inline>
+            <Stack space="space.100">
+              <Inline space="space.100" alignBlock="center">
+                <Button
+                  appearance="primary"
+                  onClick={() => setShowComparison(true)}
+                  isDisabled={!hasIssueKeys}
+                >
+                  Compare…
+                </Button>
+              </Inline>
+              {!hasIssueKeys ? (
+                <Text size="small" color="color.text.subtle">
+                  Add at least one issue key above to enable the comparison.
+                </Text>
+              ) : null}
+            </Stack>
           )}
 
           {comparisonResult ? (
