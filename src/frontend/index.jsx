@@ -17,6 +17,7 @@ import SimulateForm from './views/SimulateForm';
 import ReturnSummary from './views/ReturnSummary';
 import TeamworkGraph from './views/TeamworkGraph';
 import TeamCalendar from './views/TeamCalendar';
+import TeamRisk from './views/TeamRisk';
 import { APP_VERSION } from './version';
 
 /**
@@ -217,6 +218,35 @@ const App = () => {
               </Inline>
             </Box>
           </Tab>
+          <Tab>
+            <Box
+              xcss={xcss({
+                backgroundColor:
+                  selected === 5
+                    ? 'color.background.accent.orange.subtler'
+                    : 'color.background.accent.gray.subtlest',
+                borderRadius: 'radius.small',
+                paddingBlock: 'space.050',
+                paddingInline: 'space.100',
+              })}
+            >
+              <Inline space="space.075" alignBlock="center">
+                <Icon
+                  glyph="warning"
+                  label=""
+                  size="small"
+                  color={selected === 5 ? 'color.text.accent.orange.bolder' : 'color.text.accent.gray'}
+                />
+                <Text
+                  color={selected === 5 ? 'color.text.accent.orange.bolder' : 'color.text.accent.gray'}
+                  weight="medium"
+                >
+                  Who's critical
+                </Text>
+                <Lozenge appearance="new">bus factor</Lozenge>
+              </Inline>
+            </Box>
+          </Tab>
         </TabList>
 
         <TabPanel>
@@ -242,6 +272,11 @@ const App = () => {
         <TabPanel>
           <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
             <TeamCalendar />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={xcss({ paddingTop: 'space.200', width: '100%' })}>
+            <TeamRisk />
           </Box>
         </TabPanel>
       </Tabs>

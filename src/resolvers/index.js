@@ -7,6 +7,7 @@ import { suggestAssignees } from './suggest';
 import { handedOverStatus } from './handedOverStatus';
 import { getTeamworkGraph, testTeamworkGraph } from './teamworkGraph';
 import { searchIssues } from './searchIssues';
+import { getProjects, teamRisk } from './teamRisk';
 
 const resolver = new Resolver();
 
@@ -41,5 +42,9 @@ resolver.define('testTeamworkGraph', testTeamworkGraph);
 resolver.define('cancelAbsence', cancelAbsence);
 // Task 5: read-only autocomplete for the issue key field (Jira issue picker).
 resolver.define('searchIssues', searchIssues);
+
+// Who's critical: rank a project's members by the work their absence would orphan.
+resolver.define('listProjects', getProjects);
+resolver.define('teamRisk', teamRisk);
 
 export const handler = resolver.getDefinitions();
