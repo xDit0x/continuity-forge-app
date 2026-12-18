@@ -5,6 +5,42 @@ of someone being away, distributes their issues among teammates and leaves a
 handover page in Confluence. Includes a "welcome back" summary view and a
 teamwork graph that explains how people collaborate on the at-risk issues.
 
+## Try it out
+
+- **Live app:** [Open Continuity in Jira](https://one-atlas-nghv.atlassian.net/jira/apps/556934ef-e4ce-4b9c-8b5a-76cc34e6a7fe/4e3b1ad2-2c1b-4066-80ca-e20cb33f8083) on the `one-atlas-nghv.atlassian.net` site. This link requires a user account on that site — ask the team for access.
+<!-- Demo video: add the link here once recorded. -->
+
+### Run it on your own Atlassian Cloud site
+
+Requirements: Node.js 22 LTS or later, an Atlassian Cloud site with Jira and Confluence, and a Forge developer account. The app asks for read/write Jira work, Jira user read, Confluence page write and space read, app storage, and read-only Teamwork Graph scopes.
+
+```bash
+npm install -g @forge/cli
+forge login
+git clone https://github.com/xDit0x/continuity-forge-app.git
+cd continuity-forge-app
+npm install
+forge register          # creates your own copy and writes its app id into manifest.yml
+forge deploy -e development --non-interactive
+forge install -e development
+```
+
+`forge install` asks for your site and product; install it on both **Jira** and **Confluence**. Then open **Apps → Continuity** in Jira. You can also pass the site explicitly:
+
+```bash
+forge install -s <your-site>.atlassian.net -p Jira -e development
+forge install -s <your-site>.atlassian.net -p Confluence -e development
+```
+
+Optional: pin the Confluence space for handover pages, then deploy again:
+
+```bash
+forge variables set CONFLUENCE_SPACE_KEY <SPACE_KEY> -e development
+forge deploy -e development --non-interactive
+```
+
+To populate a site with demo issues, see [Demo data](#demo-data).
+
 ## Structure
 
 ```
